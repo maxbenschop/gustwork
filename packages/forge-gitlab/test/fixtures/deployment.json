@@ -1,0 +1,32 @@
+{
+  "object_kind": "deployment",
+  "status": "success",
+  "status_changed_at": "2026-12-03T18:20:55.000+00:00",
+  "deployment_id": 1,
+  "deployable_id": null,
+  "deployable_url": null,
+  "environment": "production",
+  "environment_tier": "production",
+  "environment_slug": "production",
+  "environment_external_url": null,
+  "project": {
+    "id": 1,
+    "name": "api",
+    "description": null,
+    "web_url": "https://gitlab.example.com/acme/platform/api",
+    "namespace": "platform",
+    "path_with_namespace": "acme/platform/api",
+    "default_branch": "main",
+    "url": "git@gitlab.example.com:acme/platform/api.git"
+  },
+  "short_sha": "3081ee3e",
+  "user": {
+    "id": 1,
+    "name": "Administrator",
+    "username": "root"
+  },
+  "user_url": "https://gitlab.example.com/root",
+  "commit_url": "https://gitlab.example.com/acme/platform/api/-/commit/3081ee3e3c4003b948c1a3661ef7dd11ec764be2",
+  "commit_title": "Merge branch 'gustwork/t2' into 'main'",
+  "ref": "main"
+}

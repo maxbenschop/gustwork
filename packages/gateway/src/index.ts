@@ -1,0 +1,10 @@
+export { completeDirect, HttpChatModel, ModelCallError } from "./chat";
+export * from "./gateway";
+export { LatestFailure } from "./explain";
+export { probeAgent } from "./probe";
+export { opensAddress, withinReach } from "./reach";
+export * from "./pricing";
+export { readUsage, UsageMeter } from "./usage";
+export { CloudCredentials, CredentialError, type CredentialOptions } from "./credentials";
+export { prepareUpstream, type Upstream, type UpstreamCall, type UpstreamRoute } from "./cloud";
+export { EventStreamDecoder, signAws, type AwsCredentials } from "./aws";

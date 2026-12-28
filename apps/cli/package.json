@@ -1,0 +1,23 @@
+{
+  "name": "@gustwork/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The gustwork command: start sessions, hand off plans, follow runs and answer the agent from the terminal.",
+  "type": "module",
+  "bin": {
+    "gustwork": "./bin/gustwork.mjs",
+    "gustwork": "./bin/gustwork.mjs"
+  },
+  "scripts": {
+    "start": "node --import tsx src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "tsx": "^4.20.0",
+    "@gustwork/blueprint-cli": "workspace:*"
+  },
+  "devDependencies": {
+    "@gustwork/core": "workspace:*"
+  }
+}

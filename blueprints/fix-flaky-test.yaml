@@ -1,0 +1,28 @@
+name: fix-flaky-test
+use: implement
+description: >
+  Reproduce a flaky test, find why it is flaky and fix the cause without
+  weakening the test, then open a draft PR. Any push that deletes, skips,
+  retries or weakens a test is blocked and handed back to a human, and the
+  tests reviewer checks the result again.
+protectTests: true
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  - id: fix
+    kind: agent
+    prompt: "@agents/fix-flaky-test.md"
+    timeoutMinutes: 90
+  # Deterministic: never asks a model. Each repo can override via .gustwork/lint.sh
+  - { id: lint, kind: run, cmd: "test -x .gustwork/lint.sh && .gustwork/lint.sh || true", allowFail: true }
+  - { id: push, kind: push, message: "gustwork: fix flaky test" }
+  - id: pr
+    kind: open_pr
+    title: "Fix flaky test: {{question}}"
+    body: |
+      Gustwork reproduced and fixed a flaky test. The test itself was not deleted,
+      skipped, retried or loosened: Gustwork blocks any push that does.
+
+      {{fix}}
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [tests, correctness] }

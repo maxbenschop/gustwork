@@ -1,0 +1,16 @@
+node_modules
+.next
+dist
+# Every copy of .env (.env.local, .env.production, .env.bak-*...) holds secrets; only the example is tracked.
+.env*
+!.env.example
+*.log
+.DS_Store
+.gustwork-workspaces
+*.private-key.pem
+
+# pnpm gustwork backup output
+gustwork-backup-*/
+
+# Research we read but do not publish: notes, video frames, transcripts, screenshots of other products.
+docs/research/

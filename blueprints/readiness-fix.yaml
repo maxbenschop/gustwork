@@ -1,0 +1,30 @@
+name: readiness-fix
+use: implement
+description: >
+  Fix one readiness gate from a workspace's Readiness tab (add fast local
+  checks, or fix the flakiest CI checks), open a draft PR, give the agent one
+  chance to fix CI, then run the preset reviewers. Like fix-flaky-test, a
+  push that deletes, skips, retries or weakens a test is blocked.
+protectTests: true
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  - id: fix
+    kind: agent
+    prompt: "@agents/readiness-fix.md"
+    timeoutMinutes: 90
+  - { id: checks, kind: checks }
+  - { id: push, kind: push, message: "gustwork: improve repo readiness" }
+  - id: pr
+    kind: open_pr
+    title: "{{plan}}"
+    body: |
+      Opened by Gustwork from the workspace's Readiness tab (docs/readiness.md).
+
+      <details><summary>Instructions</summary>
+
+      {{instructions}}
+
+      </details>
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [correctness, tests] }

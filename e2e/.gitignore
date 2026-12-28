@@ -1,0 +1,5 @@
+# One run of the suite: the report, per-run timelines, logs and Playwright traces.
+results/
+# The install the suite makes for itself: compose file, .env, sign-in states.
+.stack/
+.scratch/

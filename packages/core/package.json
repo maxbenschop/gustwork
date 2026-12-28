@@ -1,0 +1,29 @@
+{
+  "name": "@gustwork/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./presence": "./src/presence.ts",
+    "./emails": "./src/emails.ts",
+    "./threads": "./src/threads.ts",
+    "./docs": "./src/docs.ts",
+    "./deploys": "./src/deploys.ts",
+    "./setup": "./src/setup.ts",
+    "./budgets": "./src/budgets.ts",
+    "./prices": "./src/prices.ts",
+    "./code-host": "./src/code-host.ts",
+    "./provider-kinds": "./src/provider-kinds.ts",
+    "./branch-pattern": "./src/branch-pattern.ts",
+    "./holds": "./src/holds.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "yaml": "^2.8.0",
+    "zod": "^4.0.0"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "gustwork",
+  "private": true,
+  "version": "0.1.0-rc.1",
+  "description": "Open-source, self-hostable platform for planning with your team and handing work to background coding agents.",
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.7.0",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @gustwork/db migrate",
+    "db:generate": "pnpm --filter @gustwork/db generate",
+    "sandbox:build": "docker build -t gustwork-sandbox:local docker/sandbox",
+    "release:version": "node scripts/release-version.mjs",
+    "check:design": "node scripts/check-design.mjs",
+    "bootstrap": "docker compose up -d postgres && pnpm db:migrate",
+    "db:seed": "pnpm --filter @gustwork/db seed",
+    "github:app": "pnpm --filter @gustwork/worker github:app --",
+    "gustwork": "pnpm --silent --filter @gustwork/worker gustwork --"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^26.6.11",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

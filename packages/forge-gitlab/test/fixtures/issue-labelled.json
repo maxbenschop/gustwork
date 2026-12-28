@@ -1,0 +1,152 @@
+{
+  "object_kind": "issue",
+  "event_type": "issue",
+  "user": {
+    "id": 1,
+    "name": "Administrator",
+    "username": "root"
+  },
+  "project": {
+    "id": 1,
+    "name": "api",
+    "description": null,
+    "web_url": "https://gitlab.example.com/acme/platform/api",
+    "namespace": "platform",
+    "path_with_namespace": "acme/platform/api",
+    "default_branch": "main",
+    "url": "git@gitlab.example.com:acme/platform/api.git"
+  },
+  "object_attributes": {
+    "author_id": 1,
+    "closed_at": null,
+    "confidential": false,
+    "created_at": "2026-12-03T18:20:46.950Z",
+    "description": "d",
+    "discussion_locked": null,
+    "due_date": null,
+    "start_date": null,
+    "id": 2,
+    "iid": 2,
+    "last_edited_at": null,
+    "last_edited_by_id": null,
+    "milestone_id": null,
+    "moved_to_id": null,
+    "duplicated_to_id": null,
+    "project_id": 1,
+    "relative_position": 514,
+    "state_id": 1,
+    "time_estimate": 0,
+    "title": "Plain",
+    "updated_at": "2026-12-03T18:20:48.623Z",
+    "updated_by_id": 1,
+    "type": "Issue",
+    "url": "https://gitlab.example.com/acme/platform/api/-/work_items/2",
+    "total_time_spent": 0,
+    "time_change": 0,
+    "human_total_time_spent": null,
+    "human_time_change": null,
+    "human_time_estimate": null,
+    "assignee_ids": [],
+    "assignee_id": null,
+    "labels": [
+      {
+        "id": 2,
+        "title": "gustwork:flaky",
+        "color": "#6699cc",
+        "project_id": 1,
+        "created_at": "2026-12-03T18:20:48.609Z",
+        "updated_at": "2026-12-03T18:20:48.609Z",
+        "template": false,
+        "description": null,
+        "type": "ProjectLabel",
+        "group_id": null
+      },
+      {
+        "id": 3,
+        "title": "other",
+        "color": "#6699cc",
+        "project_id": 1,
+        "created_at": "2026-12-03T18:20:48.615Z",
+        "updated_at": "2026-12-03T18:20:48.615Z",
+        "template": false,
+        "description": null,
+        "type": "ProjectLabel",
+        "group_id": null
+      }
+    ],
+    "state": "opened",
+    "severity": "unknown",
+    "customer_relations_contacts": [],
+    "action": "update"
+  },
+  "labels": [
+    {
+      "id": 2,
+      "title": "gustwork:flaky",
+      "color": "#6699cc",
+      "project_id": 1,
+      "created_at": "2026-12-03T18:20:48.609Z",
+      "updated_at": "2026-12-03T18:20:48.609Z",
+      "template": false,
+      "description": null,
+      "type": "ProjectLabel",
+      "group_id": null
+    },
+    {
+      "id": 3,
+      "title": "other",
+      "color": "#6699cc",
+      "project_id": 1,
+      "created_at": "2026-12-03T18:20:48.615Z",
+      "updated_at": "2026-12-03T18:20:48.615Z",
+      "template": false,
+      "description": null,
+      "type": "ProjectLabel",
+      "group_id": null
+    }
+  ],
+  "changes": {
+    "updated_at": {
+      "previous": "2026-12-03T18:20:46.950Z",
+      "current": "2026-12-03T18:20:48.623Z"
+    },
+    "updated_by_id": {
+      "previous": null,
+      "current": 1
+    },
+    "labels": {
+      "previous": [],
+      "current": [
+        {
+          "id": 2,
+          "title": "gustwork:flaky",
+          "color": "#6699cc",
+          "project_id": 1,
+          "created_at": "2026-12-03T18:20:48.609Z",
+          "updated_at": "2026-12-03T18:20:48.609Z",
+          "template": false,
+          "description": null,
+          "type": "ProjectLabel",
+          "group_id": null
+        },
+        {
+          "id": 3,
+          "title": "other",
+          "color": "#6699cc",
+          "project_id": 1,
+          "created_at": "2026-12-03T18:20:48.615Z",
+          "updated_at": "2026-12-03T18:20:48.615Z",
+          "template": false,
+          "description": null,
+          "type": "ProjectLabel",
+          "group_id": null
+        }
+      ]
+    }
+  },
+  "repository": {
+    "name": "api",
+    "url": "git@gitlab.example.com:acme/platform/api.git",
+    "description": null
+  }
+}

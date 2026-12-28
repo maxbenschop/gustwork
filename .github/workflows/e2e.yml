@@ -1,0 +1,163 @@
+name: End-to-end
+
+# The acceptance suite (docs/e2e.md): a fresh Gustwork install driven through the whole flow in a
+# browser, against the fixture repository, with a real model. Nightly on preview with images built
+# from the checkout, and after every release with the images that release published.
+#
+# It runs once the fixture is configured (the GUSTWORK_E2E_REPO repository variable); the release
+# workflow's gate reads this workflow's scheduled runs.
+on:
+  schedule:
+    - cron: "47 1 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published version to test (1.4.2, latest). Empty: build the images from this checkout."
+        required: false
+        default: ""
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read # the previous run's trend artifact
+  packages: read # a release's images, which are private until their visibility is changed
+
+# One run at a time: every run resets the same fixture repository.
+concurrency:
+  group: e2e-fixture
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    if: (vars.GUSTWORK_E2E_REPO) != '' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GUSTWORK_E2E_REPO: ${{ vars.GUSTWORK_E2E_REPO }}
+      GUSTWORK_E2E_MODEL: ${{ vars.GUSTWORK_E2E_MODEL }}
+      GUSTWORK_E2E_MODEL_PROVIDER: ${{ vars.GUSTWORK_E2E_MODEL_PROVIDER }}
+      GUSTWORK_E2E_MODEL_PROTOCOL: ${{ vars.GUSTWORK_E2E_MODEL_PROTOCOL }}
+      GUSTWORK_E2E_MODEL_BASE_URL: ${{ vars.GUSTWORK_E2E_MODEL_BASE_URL }}
+      GUSTWORK_E2E_WORKERS: ${{ vars.GUSTWORK_E2E_WORKERS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # After a release: the suite and the fixture as they were at that tag.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gustwork/e2e exec playwright install --with-deps chromium
+
+      - name: Which images
+        id: images
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || '' }}
+        run: |
+          version="${INPUT_VERSION:-${RELEASE_TAG#v}}"
+          if [ -n "$version" ]; then
+            echo "published images, $version"
+            echo "GUSTWORK_E2E_IMAGES=$version" >> "$GITHUB_ENV"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "images built from $GITHUB_SHA"
+            echo "GUSTWORK_E2E_IMAGES=local" >> "$GITHUB_ENV"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A release's images, pulled signed in: a first release's are private until someone makes
+      # them public (docs/releases.md, "The first release").
+      - uses: docker/login-action@v4
+        if: steps.images.outputs.build == 'false'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same Dockerfiles the release builds, with the release's build cache.
+      - uses: docker/setup-buildx-action@v4
+        if: steps.images.outputs.build == 'true'
+      - name: Build gustwork-web
+        if: steps.images.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          tags: gustwork-web:e2e
+          cache-from: type=gha,scope=gustwork-web
+      - name: Build gustwork-worker
+        if: steps.images.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          load: true
+          tags: gustwork-worker:e2e
+          cache-from: type=gha,scope=gustwork-worker
+      - name: Build gustwork-sandbox
+        if: steps.images.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/sandbox
+          load: true
+          tags: gustwork-sandbox:e2e
+          cache-from: type=gha,scope=gustwork-sandbox
+
+      - name: The trend so far
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trend"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=e2e-trend&per_page=1" --jq '.artifacts[0] | select(.expired == false) | .id' || true)"
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/trend.zip"
+            unzip -q -o "$RUNNER_TEMP/trend.zip" -d "$RUNNER_TEMP/trend"
+          else
+            echo "No earlier trend: this run starts it."
+          fi
+
+      - name: Run the suite
+        run: pnpm --filter @gustwork/e2e e2e
+        env:
+          # The suite's own access, as the people in the story. Never given to Gustwork.
+          GUSTWORK_E2E_GITHUB_TOKEN: ${{ secrets.GUSTWORK_E2E_GITHUB_TOKEN }}
+          GUSTWORK_E2E_MODEL_API_KEY: ${{ secrets.GUSTWORK_E2E_MODEL_API_KEY }}
+          # Gustwork's access: its GitHub App, installed on the fixture repository only.
+          GITHUB_APP_ID: ${{ secrets.GUSTWORK_E2E_GITHUB_APP_ID }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.GUSTWORK_E2E_GITHUB_APP_PRIVATE_KEY }}
+
+      # Timelines, events, logs and browser traces: what a failing step in the summary links to.
+      - name: Upload the results
+        id: results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: |
+            e2e/results
+            !e2e/results/playwright/**/*.webm
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Report and trend
+        if: always()
+        run: pnpm --filter @gustwork/e2e e2e:report --trend "$RUNNER_TEMP/trend/trend.json" --artifact-url "${{ steps.results.outputs.artifact-url }}"
+
+      - name: Upload the report and the trend
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-trend
+          path: |
+            e2e/results/trend.json
+            e2e/results/trend.md
+            e2e/results/report.json
+            e2e/results/report.md
+          retention-days: 90

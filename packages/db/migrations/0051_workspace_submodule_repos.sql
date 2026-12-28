@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "submodule_repos" text[] DEFAULT '{}'::text[] NOT NULL;

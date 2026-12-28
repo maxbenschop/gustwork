@@ -1,0 +1,71 @@
+# Gustwork on one server, with HTTPS. `gustwork install` (deploy/install.sh) layers this over the
+# release's docker-compose.yml:
+#   - Caddy is the only way in: it gets the certificate, serves the web app and carries the
+#     browser terminal's WebSocket (wss://<domain>/_attach).
+#   - Postgres, the web app and the terminal gateway publish no ports of their own. SSH into
+#     sandboxes stays on 2222.
+#   - Postgres gets the generated password from .env instead of the development default.
+# `gustwork upgrade` replaces this file; put local changes in compose.override.yml next to it.
+# Needs Docker Compose 2.24 or newer (for !reset and !override).
+name: gustwork-server
+
+x-database: &database
+  DATABASE_URL: postgres://gustwork:${POSTGRES_PASSWORD:?run gustwork install first}@postgres:5432/gustwork
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run gustwork install first}
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    environment: *database
+    logging: *logging
+
+  web:
+    ports: !reset []
+    environment: *database
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+    logging: *logging
+
+  worker:
+    ports: !override
+      - "${GUSTWORK_BIND:-0.0.0.0}:2222:2222"
+    environment: *database
+    healthcheck:
+      # Ready once the database, migrations, sandbox backend and job queue all answer (docs/monitoring/README.md).
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.GUSTWORK_WORKER_HTTP_PORT||9464)+'/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+    logging: *logging
+
+  caddy:
+    image: ${GUSTWORK_CADDY_IMAGE:-caddy:2}
+    restart: unless-stopped
+    ports:
+      - "${GUSTWORK_BIND:-0.0.0.0}:80:80"
+      - "${GUSTWORK_BIND:-0.0.0.0}:443:443"
+      - "${GUSTWORK_BIND:-0.0.0.0}:443:443/udp"
+    volumes:
+      # The directory, not the file: the installer rewrites the Caddyfile, and a file mount would keep the old one.
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

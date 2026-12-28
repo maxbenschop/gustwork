@@ -1,0 +1,18 @@
+{
+  "name": "@gustwork/blueprint-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "tsx": "^4.20.0"
+  },
+  "description": "gustwork blueprint check: validates blueprint files. The gustwork command (apps/cli) runs it; CI runs bin/gustwork.js directly."
+}

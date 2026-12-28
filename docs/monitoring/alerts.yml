@@ -1,0 +1,72 @@
+# Prometheus alerting rules for Gustwork. Load with `rule_files: [alerts.yml]`.
+# Thresholds are starting points; tune them to your install's normal traffic.
+groups:
+  - name: gustwork
+    rules:
+      - alert: GustworkQueueBackingUp
+        expr: max(gustwork_run_queue_oldest_seconds) > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "A run has waited more than 10 minutes for a worker"
+          description: "{{ $value | humanizeDuration }} oldest queued run. Workers may be down or at concurrency; see Admin > System."
+
+      - alert: GustworkNoWorker
+        expr: absent(up{job="gustwork-worker"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "No Gustwork worker is up"
+          description: "Runs stay queued until a worker starts."
+
+      - alert: GustworkRunsFailing
+        expr: |
+          sum(rate(gustwork_runs_finished_total{status="failed"}[30m]))
+            / clamp_min(sum(rate(gustwork_runs_finished_total[30m])), 1e-9) > 0.5
+          and sum(increase(gustwork_runs_finished_total[30m])) >= 4
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than half of runs failed in the last 30 minutes"
+          description: "Check Admin > System for the last errors."
+
+      - alert: GustworkModelProviderErrors
+        expr: |
+          sum by (provider) (rate(gustwork_model_requests_total{outcome!~"ok|refused"}[10m]))
+            / clamp_min(sum by (provider) (rate(gustwork_model_requests_total{outcome!="refused"}[10m])), 1e-9) > 0.2
+          and sum by (provider) (increase(gustwork_model_requests_total{outcome!="refused"}[10m])) >= 5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Model provider {{ $labels.provider }} is failing more than 20% of calls"
+          description: "Runs fall back to the provider's fallback models while it fails (gustwork_model_fallbacks_total)."
+
+      - alert: GustworkSandboxStartsFailing
+        expr: sum(increase(gustwork_sandbox_starts_total{outcome="failed"}[15m])) >= 3
+        labels: { severity: warning }
+        annotations:
+          summary: "Sandboxes are failing to start"
+          description: "Check the worker's sandbox provider (Docker, Kubernetes or Firecracker) and the sandbox image; Admin > System runs the same checks."
+
+      - alert: GustworkNotReady
+        expr: min by (job, check) (gustwork_check_up) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Gustwork readiness check {{ $labels.check }} is failing on {{ $labels.job }}"
+          description: "A failing migrations check means the database is behind the code: run pnpm db:migrate (or docker compose run --rm migrate, or helm upgrade). See docs/upgrading.md."
+
+      # Budgets near their limit are reported in the app (inbox, email, Slack) per team and
+      # provider, at the thresholds set under Admin > Usage. This catches runs being stopped.
+      - alert: GustworkRunsOverBudget
+        expr: sum(increase(gustwork_run_budget_exceeded_total[1h])) >= 3
+        labels: { severity: warning }
+        annotations:
+          summary: "Runs are being stopped for going over their budget"
+          description: "{{ $value }} runs in the last hour. Raise GUSTWORK_RUN_TOKEN_BUDGET / GUSTWORK_RUN_BUDGET_USD, the organization's cap per run (Admin → Usage) or the team's budget, or look at what the runs did."
+      - alert: GustworkModelSpendHigh
+        expr: sum(increase(gustwork_model_cost_usd_total[1h])) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: "Model spend passed $50 in the last hour"
+          description: "Tune the threshold to your install. Admin > Usage shows spend by team, person and provider."

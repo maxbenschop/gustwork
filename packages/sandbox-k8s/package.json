@@ -1,0 +1,17 @@
+{
+  "name": "@gustwork/sandbox-k8s",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run --passWithNoTests" },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "ws": "^8.23.1",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@gustwork/sandbox": "workspace:*",
+    "@types/ws": "^8.18.2"
+  }
+}

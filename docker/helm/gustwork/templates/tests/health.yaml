@@ -1,0 +1,57 @@
+{{- if .Values.tests.enabled }}
+# `helm test <release>`: the web app and every worker that should be running report ready (database
+# reachable, migrations current, sandbox provider and job queue up), and the web Service answers.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-health
+  labels:
+    {{- include "gustwork.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext: {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: health
+      image: {{ include "gustwork.image" (dict "name" "worker" "image" .Values.worker.image "root" .) | quote }}
+      imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+      securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+      resources:
+        requests: { cpu: 10m, memory: 64Mi }
+        limits: { memory: 256Mi }
+      env:
+        - name: TARGETS
+          value: {{ include "gustwork.testTargets" . | quote }}
+      command:
+        - node
+        - -e
+        - |
+          const targets = process.env.TARGETS.split(",").filter(Boolean);
+          let failed = false;
+          for (const url of targets) {
+            let last = "";
+            let ok = false;
+            // A worker that just started may still be testing the sandbox network policy.
+            for (let i = 0; i < 30 && !ok; i++) {
+              try {
+                const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+                last = `${res.status} ${(await res.text()).slice(0, 300)}`;
+                ok = res.ok;
+              } catch (err) {
+                last = String(err.cause ?? err);
+              }
+              if (!ok) await new Promise((r) => setTimeout(r, 2000));
+            }
+            console.log(`${ok ? "ok  " : "FAIL"} ${url} ${ok ? "" : last}`);
+            failed ||= !ok;
+          }
+          process.exit(failed ? 1 : 0);
+{{- end }}

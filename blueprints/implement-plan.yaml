@@ -1,0 +1,31 @@
+name: implement-plan
+use: implement
+description: >
+  Implement an approved plan on a fresh branch, open a draft PR, give the agent
+  one chance to fix CI, then run the preset reviewers. Anything still failing
+  goes back to a human.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  - id: implement
+    kind: agent
+    prompt: "@agents/implement.md"
+    timeoutMinutes: 120
+    # Read-only search across repositories; the agent still edits only its clone.
+    tools: [code_search]
+  # Autofix and checks from the repo's .gustwork/config.yml. Failures go back to the agent once.
+  - { id: checks, kind: checks }
+  - { id: push, kind: push, message: "gustwork: implement plan" }
+  - id: pr
+    kind: open_pr
+    title: "{{title}}"
+    body: |
+      Implemented by Gustwork from {{planSource}}.
+
+      <details><summary>Plan</summary>
+
+      {{plan}}
+
+      </details>
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [correctness, tests, security] }

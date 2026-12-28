@@ -1,0 +1,22 @@
+{
+  "name": "@gustwork/notify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./inbox": "./src/inbox.ts",
+    "./deploys": "./src/deploys.ts",
+    "./config": "./src/config.ts",
+    "./smtp": "./src/smtp.ts"
+  },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "@gustwork/db": "workspace:*",
+    "@gustwork/egress": "workspace:*",
+    "drizzle-orm": "^0.45.0",
+    "nodemailer": "^10.6.2"
+  },
+  "devDependencies": { "@types/nodemailer": "^8.0.2" }
+}

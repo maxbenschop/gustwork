@@ -1,0 +1,15 @@
+name: research
+use: research
+description: Answer a question about the codebase and the workspace's connected docs. Read-only; never pushes.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone }
+  - { id: docs, kind: docs }
+  - id: answer
+    kind: agent
+    prompt: "@agents/research.md"
+    output: { kind: message, from: stdout }
+    timeoutMinutes: 20
+    # Code search across every repository the GitHub App can read (docs/code-search.md).
+    # Add registered MCP servers (Admin → Tools) here too, e.g. [code_search, linear].
+    tools: [code_search]

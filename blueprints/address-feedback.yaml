@@ -1,0 +1,19 @@
+name: address-feedback
+use: implement
+description: >
+  Started by "Address feedback" on a pull request's step in Gustwork, or by a
+  /gustwork fix comment on a pull request an agent opened. Reads the open
+  review threads, changes the code, pushes new commits on top of the branch
+  (never a force-push), answers each thread with what changed and gives the
+  agent one chance to fix CI. It never resolves a thread: that is the
+  reviewer's call. Anything still failing goes back to a human.
+timeoutMinutes: 240
+steps:
+  - { id: sandbox, kind: provision }
+  # The pull request's own branch is fetched by the address step: it pushes there, on top of what is there.
+  - { id: checkout, kind: clone }
+  - id: address
+    kind: address
+    maxRounds: 2
+    # Read-only search across repositories; the agent still edits only its clone.
+    tools: [code_search]

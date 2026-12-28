@@ -1,0 +1,13 @@
+**/node_modules
+**/.next
+.git
+# Keep every .env copy, at any depth, out of image builds (same files as .gitignore).
+**/.env*
+!**/.env.example
+e2e/results
+e2e/.stack
+e2e/.scratch
+dist
+# The images hold no documentation (gustwork#362). The demo data reads one example blueprint (packages/db/src/seed.ts).
+docs/*
+!docs/blueprint-examples

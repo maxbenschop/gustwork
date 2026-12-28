@@ -1,0 +1,42 @@
+{{- if and .Values.migrate.enabled (not .Values.postgresql.enabled) }}
+# Applies database migrations before install and before every upgrade (docs/upgrading.md).
+# Helm waits for it: a failed migration stops the upgrade and the old Pods keep running.
+# It uses the worker image, which carries the migrations. existingSecret and caBundle.configMap must
+# exist before `helm install`: the hook runs before the chart's other resources.
+#
+# With the bundled Postgres (postgresql.enabled) there is no database before the install: the web
+# app and the workers migrate in an init container instead (gustwork.bundledInit in _helpers.tpl).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "gustwork.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gustwork
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- include "gustwork.migrateContainer" . | nindent 8 }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- include "gustwork.caVolume" . | indent 8 }}
+{{- end }}

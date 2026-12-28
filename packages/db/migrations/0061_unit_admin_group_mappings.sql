@@ -1,0 +1,4 @@
+ALTER TABLE "business_unit_admins" ADD COLUMN "managed_by" uuid;--> statement-breakpoint
+ALTER TABLE "group_mappings" ADD COLUMN "unit_id" uuid;--> statement-breakpoint
+ALTER TABLE "business_unit_admins" ADD CONSTRAINT "business_unit_admins_managed_by_identity_providers_id_fk" FOREIGN KEY ("managed_by") REFERENCES "public"."identity_providers"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "group_mappings" ADD CONSTRAINT "group_mappings_unit_id_business_units_id_fk" FOREIGN KEY ("unit_id") REFERENCES "public"."business_units"("id") ON DELETE cascade ON UPDATE no action;

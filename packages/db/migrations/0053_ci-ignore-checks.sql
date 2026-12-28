@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "ci_ignore_checks" text[] DEFAULT '{}'::text[] NOT NULL;

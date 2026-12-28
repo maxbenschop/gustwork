@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "run_budget_usd" integer;

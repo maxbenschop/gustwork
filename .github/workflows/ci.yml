@@ -1,0 +1,332 @@
+name: CI
+
+# GitHub Actions minutes are limited, so CI runs once per change, on its pull request, and only what
+# that change needs:
+#   - a pull request into preview runs `check` (install, typecheck, the test suite and the static
+#     checks). Draft pull requests wait until they are marked ready.
+#   - a promotion (preview into main) or a hotfix/ pull request into main also runs the heavy jobs:
+#     backup and restore, sandbox conformance, deploy config, the images and the offline bundle.
+# A newer push to the same pull request cancels the run in progress. Nothing runs again after a merge.
+# Run it by hand on any branch from the Actions tab (Run workflow) to get the full set.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # main takes only what preview has proven: a promotion, or a hotfix/ branch for what cannot wait.
+  # Anything else is a pull request with the wrong base (preview is the default one).
+  base-branch:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull requests into main come from preview
+        env:
+          HEAD: ${{ github.head_ref }}
+          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          case "$SAME_REPOSITORY:$HEAD" in
+            true:preview | true:hotfix/*) echo "$HEAD may merge into main." ;;
+            *)
+              echo "::error::Work lands on preview first. Change this pull request's base branch to preview (Edit, next to its title). See CONTRIBUTING.md, \"Branches\"."
+              exit 1
+              ;;
+          esac
+
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Tokens only, no retired brand colours in apps/web (docs/design/README.md, "Enforced rules").
+      - name: Design rules
+        run: pnpm check:design
+      - run: pnpm typecheck
+      # schema.ts and the checked-in migrations must agree: a schema change without its migration fails here.
+      - name: Migrations match the schema
+        run: pnpm --filter @gustwork/db check:migrations
+      # Red-team suite: known injection payloads against every shipped prompt and blueprint,
+      # plus the secret scan that blocks pushes. Runs on its own so a failure is obvious.
+      - name: Prompt-injection and secret-scan suite
+        run: pnpm --filter @gustwork/core exec vitest run test/injection.test.ts test/secrets.test.ts
+      - name: Check blueprints
+        run: |
+          node packages/cli/bin/gustwork.js blueprint check --server blueprints
+          node packages/cli/bin/gustwork.js blueprint check docs/blueprint-examples
+      - name: CLA check script
+        run: node --test scripts/check-cla.test.mjs
+      - name: Design rules script
+        run: node --test scripts/check-design.test.mjs
+      - run: pnpm test
+
+  # Backs up the seeded demo database, restores it into an empty install and checks the
+  # result works (docs/backup-and-restore.md).
+  backup-restore:
+    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Configure a demo install
+        run: |
+          cp .env.example .env
+          sed -i "s|^GUSTWORK_SECRET_KEY=.*|GUSTWORK_SECRET_KEY=$(openssl rand -base64 32)|" .env
+      - name: Seed and back up
+        run: |
+          docker compose up -d --wait postgres
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm -s gustwork backup --out "$RUNNER_TEMP/backup"
+      - name: Replace it with an empty install
+        run: |
+          docker compose down --volumes
+          docker compose up -d --wait postgres
+          pnpm db:migrate
+      - name: Restore
+        run: pnpm -s gustwork restore "$RUNNER_TEMP/backup"
+      - name: Refuse to restore over data without --force
+        run: |
+          if pnpm -s gustwork restore "$RUNNER_TEMP/backup" > "$RUNNER_TEMP/refused.log" 2>&1; then
+            echo "restore over a populated database succeeded without --force"; exit 1
+          fi
+          cat "$RUNNER_TEMP/refused.log"
+          grep -q "already has data" "$RUNNER_TEMP/refused.log"
+      - name: A failed restore leaves the old data in place
+        run: |
+          # A dump that pg_restore can't read but whose checksum matches, so every check passes.
+          cp -r "$RUNNER_TEMP/backup" "$RUNNER_TEMP/broken"
+          head -c 4096 "$RUNNER_TEMP/backup/gustwork.dump" > "$RUNNER_TEMP/broken/gustwork.dump"
+          node -e '
+            const fs = require("fs"), crypto = require("crypto"), dir = process.argv[1];
+            const m = JSON.parse(fs.readFileSync(dir + "/manifest.json", "utf8"));
+            m.dump.sha256 = crypto.createHash("sha256").update(fs.readFileSync(dir + "/gustwork.dump")).digest("hex");
+            fs.writeFileSync(dir + "/manifest.json", JSON.stringify(m));
+          ' "$RUNNER_TEMP/broken"
+          if pnpm -s gustwork restore "$RUNNER_TEMP/broken" --force > "$RUNNER_TEMP/broken.log" 2>&1; then
+            echo "restore of a damaged dump succeeded"; exit 1
+          fi
+          cat "$RUNNER_TEMP/broken.log"
+          grep -q "Nothing was changed" "$RUNNER_TEMP/broken.log"
+          # The smoke test below runs against the database this failed restore tried to replace.
+      - name: Smoke test the restored install
+        run: |
+          set -a; . ./.env; set +a
+          GUSTWORK_RESTORE_SMOKE=1 pnpm --filter @gustwork/db exec vitest run test/restore-smoke.test.ts
+          pnpm -s gustwork migrate status
+          pnpm --filter web build
+          # The standalone output holds only the web app and its dependencies (gustwork#230): a dynamic
+          # path the bundler cannot follow copies the whole repository in, docs and other apps included.
+          extra="$(ls apps/web/.next/standalone | grep -vxE 'apps|node_modules|package.json' || true)$(ls apps/web/.next/standalone/apps | grep -vx web || true)"
+          [ -z "$extra" ] || { echo "apps/web/.next/standalone traced files the web app does not use:"; echo "$extra"; exit 1; }
+          (cd apps/web && pnpm start --port 3000 > "$RUNNER_TEMP/web.log" 2>&1 &)
+          for _ in $(seq 60); do curl -sf http://localhost:3000/api/health -o "$RUNNER_TEMP/health.json" && break; sleep 1; done
+          grep -q '"ok":true' "$RUNNER_TEMP/health.json" || { cat "$RUNNER_TEMP/web.log"; exit 1; }
+
+  # The shared SandboxProvider suite (packages/sandbox/src/conformance.ts) against a real Docker
+  # daemon, and against the Firecracker guest agent running in a container. Kubernetes and real
+  # microVMs run weekly: .github/workflows/nightly.yml.
+  sandbox-conformance:
+    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker pull -q node:26-bookworm-slim
+      - name: Docker provider
+        run: pnpm --filter @gustwork/sandbox test
+        env:
+          GUSTWORK_CONFORMANCE: docker
+      - name: Firecracker guest agent (in a container)
+        run: pnpm --filter @gustwork/sandbox-firecracker test
+        env:
+          GUSTWORK_CONFORMANCE: firecracker-agent
+
+  # What the release workflow ships: the chart renders with the published images, docker compose
+  # resolves, and the versions in package.json and Chart.yaml agree (docs/releases.md).
+  deploy-config:
+    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - run: node scripts/release-version.mjs --check "$(node -p 'require("./package.json").version')"
+      - name: Helm chart
+        run: |
+          helm lint docker/helm/gustwork
+          version="$(node -p 'require("./package.json").version')"
+          out="$(helm template gustwork docker/helm/gustwork)"
+          for image in gustwork-web gustwork-worker gustwork-sandbox; do
+            grep -q "ghcr.io/maxbenschop/${image}:${version}" <<<"$out" || { echo "chart does not default to ${image}:${version}"; exit 1; }
+          done
+          grep -q "gustwork-migrate" <<<"$out"
+          helm template gustwork docker/helm/gustwork --set web.image.tag=dev --set sandbox.image=example/sandbox:1 --set migrate.enabled=false \
+            | grep -q "gustwork-web:dev"
+          # Everything the chart can render (docs/deploy-kubernetes.md): the Ingress and HTTPRoute with a
+          # route per worker, both autoscalers, and the bundled Postgres in place of the migration hook.
+          all="$(helm template gustwork docker/helm/gustwork --set host=gustwork.example.com --set ingress.enabled=true \
+            --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=public' --set web.autoscaling.enabled=true \
+            --set worker.autoscaling.enabled=true --set worker.autoscaling.maxReplicas=3 --set postgresql.enabled=true)"
+          for want in "kind: Ingress" "kind: HTTPRoute" "kind: HorizontalPodAutoscaler" "kind: ScaledObject" "kind: PodDisruptionBudget" \
+            "path: /_attach/gustwork-worker-2" "wss://gustwork.example.com/_attach/\$(POD_NAME)" "name: gustwork-worker-2-ssh" "name: gustwork-postgresql"; do
+            grep -qF -- "$want" <<<"$all" || { echo "the chart with everything on does not render: $want"; exit 1; }
+          done
+          if grep -q "helm.sh/hook\": pre-install" <<<"$all"; then echo "the migration hook cannot run before the bundled Postgres exists"; exit 1; fi
+          # The web app shows the caps per run the worker enforces (gustwork#197): one set for the worker reaches both.
+          caps="$(helm template gustwork docker/helm/gustwork --set-string worker.env.GUSTWORK_RUN_BUDGET_USD=50 | grep -c 'name: GUSTWORK_RUN_BUDGET_USD')"
+          [ "$caps" = 2 ] || { echo "worker.env.GUSTWORK_RUN_BUDGET_USD is not passed on to the web app"; exit 1; }
+          # An `env:` key left empty in a values file is null: the chart still renders, with and without a cap on the other.
+          printf 'web:\n  env:\nworker:\n  env:\n' | helm template gustwork docker/helm/gustwork -f - >/dev/null \
+            || { echo "the chart does not render with an empty web.env and worker.env"; exit 1; }
+          caps="$(printf 'web:\n  env:\n' | helm template gustwork docker/helm/gustwork -f - --set-string worker.env.GUSTWORK_RUN_BUDGET_USD=50 | grep -c 'name: GUSTWORK_RUN_BUDGET_USD')"
+          [ "$caps" = 2 ] || { echo "an empty web.env stops worker.env.GUSTWORK_RUN_BUDGET_USD reaching the web app"; exit 1; }
+          printf 'worker:\n  env:\n' | helm template gustwork docker/helm/gustwork -f - --set-string web.env.GUSTWORK_RUN_BUDGET_USD=50 >/dev/null \
+            || { echo "the chart does not render with an empty worker.env"; exit 1; }
+          # values.schema.json: a misspelled or impossible value fails instead of being ignored.
+          for bad in worker.replcas=3 sandbox.egress=closed scheme=ftp; do
+            if helm template gustwork docker/helm/gustwork --set "$bad" >/dev/null 2>&1; then echo "the values schema accepts $bad"; exit 1; fi
+          done
+          if helm template gustwork docker/helm/gustwork --set ingress.enabled=true >/dev/null 2>&1; then echo "an Ingress without a host must fail"; exit 1; fi
+          # SSH is not behind the Ingress: `host` is never advertised as its address.
+          if grep -qF '"gustwork.example.com:2222"' <<<"$all"; then echo "host is advertised as the SSH address"; exit 1; fi
+          grep -qF '$(POD_NAME)-ssh.default.svc:2222' <<<"$all" || { echo "a ClusterIP SSH Service is not advertised by its in-cluster name"; exit 1; }
+          if helm template gustwork docker/helm/gustwork --set host=gustwork.example.com --set worker.attach.ssh.service.type=LoadBalancer >/dev/null 2>&1; then
+            echo "a LoadBalancer SSH Service without worker.attach.ssh.host must fail"; exit 1
+          fi
+          helm template gustwork docker/helm/gustwork --set worker.attach.ssh.service.type=LoadBalancer --set-string 'worker.attach.ssh.host=$(POD_NAME).ssh.example.com' \
+            | grep -qF '$(POD_NAME).ssh.example.com:2222'
+          # A limited web policy still lets the release namespace in (helm test), and KEDA can read another variable.
+          helm template gustwork docker/helm/gustwork --set 'networkPolicy.webFrom[0].namespaceSelector.matchLabels.kubernetes\.io/metadata\.name=ingress-nginx' \
+            | grep -B3 "ingress-nginx" | grep -qF -- "- podSelector: {}"
+          helm template gustwork docker/helm/gustwork --set worker.autoscaling.enabled=true --set worker.autoscaling.databaseUrlEnv=GUSTWORK_SYSTEM_DATABASE_URL \
+            | grep -qF "connectionFromEnv: GUSTWORK_SYSTEM_DATABASE_URL"
+          # Certificate authorities of your own (gustwork#423) reach the migration Job, the web app and the workers; without them nothing changes.
+          ca="$(helm template gustwork docker/helm/gustwork --set caBundle.configMap=my-authorities --set caBundle.key=rds.pem)"
+          for want in "name: NODE_EXTRA_CA_CERTS" "value: /etc/gustwork/ca/ca.crt" "name: ca, mountPath: /etc/gustwork/ca, readOnly: true" "name: my-authorities" "key: rds.pem, path: ca.crt"; do
+            [ "$(grep -cF -- "$want" <<<"$ca")" = 3 ] || { echo "caBundle is not in all three of the migration Job, the web app and the workers: $want"; exit 1; }
+          done
+          if grep -q "NODE_EXTRA_CA_CERTS\|/etc/gustwork/ca" <<<"$out"; then echo "the chart mounts certificate authorities nobody asked for"; exit 1; fi
+      - name: docker compose
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.build.yml config -q
+          GUSTWORK_VERSION=9.9.9 docker compose config | grep -q "gustwork-worker:9.9.9"
+          # Safe by default (#191): every published port on 127.0.0.1, and no database password built in.
+          out="$(docker compose config)"
+          [ "$(grep -c 'published:' <<<"$out")" = 4 ] || { echo "expected four published ports"; exit 1; }
+          [ "$(grep -c 'host_ip: 127.0.0.1' <<<"$out")" = 4 ] || { echo "a published port is not on 127.0.0.1"; exit 1; }
+          open="$(GUSTWORK_BIND=0.0.0.0 docker compose config)"
+          [ "$(grep -c 'host_ip: 0.0.0.0' <<<"$open")" = 3 ] || { echo "GUSTWORK_BIND must move the web app, the terminal gateway and SSH"; exit 1; }
+          if grep -A3 'host_ip: 0.0.0.0' <<<"$open" | grep -q 'target: 5432'; then echo "GUSTWORK_BIND publishes Postgres"; exit 1; fi
+          sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=/' .env
+          if docker compose config -q 2> missing.log; then echo "started without POSTGRES_PASSWORD"; exit 1; fi
+          grep -q "set POSTGRES_PASSWORD in .env" missing.log
+      # The one-server install (docs/install.md): its layer merges over the release's compose file,
+      # and the installer parses in the strictest shell it can meet (dash, Ubuntu's /bin/sh).
+      - name: One-server install
+        run: |
+          out="$(POSTGRES_PASSWORD=x docker compose -f docker-compose.yml -f deploy/compose.server.yml config)"
+          grep -q "postgres://gustwork:x@postgres:5432/gustwork" <<<"$out"
+          if grep -q 'published: "\(3000\|3200\|5432\)"' <<<"$out"; then echo "the server layer publishes an internal port"; exit 1; fi
+          dash -n deploy/install.sh
+
+  # Builds each published image (amd64, not pushed) so a broken Dockerfile shows up before a release tag.
+  images:
+    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: gustwork-web, context: ., dockerfile: apps/web/Dockerfile }
+          - { name: gustwork-worker, context: ., dockerfile: apps/worker/Dockerfile }
+          - { name: gustwork-console, context: ., dockerfile: apps/console/Dockerfile }
+          - { name: gustwork-sandbox, context: docker/sandbox, dockerfile: docker/sandbox/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          # main and preview keep the cache warm; pull requests can only read it.
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.name) || '' }}
+
+  # Gustwork makes no runtime calls to the internet when no external integration is configured
+  # (docs/air-gapped.md): installs the offline bundle on a Docker network with no route out and
+  # drives one full run against a local GitHub Enterprise Server stand-in and a local model server.
+  offline:
+    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - id: version
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      # The same builds as the images job, from its cache, loaded under the names a release has.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          build-args: GUSTWORK_VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: ghcr.io/maxbenschop/gustwork-web:${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=gustwork-web
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          load: true
+          tags: ghcr.io/maxbenschop/gustwork-worker:${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=gustwork-worker
+      # .dockerignore keeps docs/ out of the images, except what the demo data reads (gustwork#362).
+      - name: The worker image holds no docs
+        run: |
+          docs="$(docker run --rm ghcr.io/maxbenschop/gustwork-worker:${{ steps.version.outputs.version }} ls docs)"
+          [ "$docs" = blueprint-examples ] || { echo "The worker image holds more of docs/ than docs/blueprint-examples:"; echo "$docs"; exit 1; }
+      # The worker checks what a guest team pushes with git, against the code host over HTTPS (gustwork#422). Here as the
+      # image's own user, which docker compose keeps, and as the chart runs it: another user, no home, a read-only root.
+      - name: git works in the worker image
+        run: |
+          image=ghcr.io/maxbenschop/gustwork-worker:${{ steps.version.outputs.version }}
+          fetch='cd "$(mktemp -d)" && git init -q && git fetch -q --depth 1 https://github.com/actions/checkout HEAD'
+          docker run --rm "$image" sh -c "$fetch"
+          docker run --rm --user 1000:1000 --read-only --tmpfs /tmp -e HOME=/nonexistent "$image" sh -c "$fetch"
+      - uses: docker/build-push-action@v7
+        with:
+          context: docker/sandbox
+          load: true
+          tags: ghcr.io/maxbenschop/gustwork-sandbox:${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=gustwork-sandbox
+      - name: Offline bundle
+        run: scripts/offline-bundle.sh --images local --no-archive --out "$RUNNER_TEMP/bundle"
+      - name: One full run with no route to the internet
+        run: |
+          docker compose version
+          scripts/offline-e2e.sh --bundle "$RUNNER_TEMP"/bundle/gustwork-offline-*

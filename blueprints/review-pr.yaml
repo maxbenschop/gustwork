@@ -1,0 +1,10 @@
+name: review-pr
+use: review
+description: Run the preset reviewers on an existing pull request and post their findings as line comments with a severity.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone }
+  # Azure DevOps has no merge ref (refs/pull/N/merge) while a pull request conflicts or its merge is
+  # still queued: the review step then fetches the pull request's head by commit id itself.
+  - { id: fetch-pr, kind: run, cmd: "git fetch -q origin {{branch}} && git checkout -q FETCH_HEAD || case {{branch}} in refs/pull/*/merge) true ;; *) false ;; esac" }
+  - { id: review, kind: review, reviewers: [correctness, tests, security, api-design] }

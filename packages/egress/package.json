@@ -1,0 +1,20 @@
+{
+  "name": "@gustwork/egress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./allowlist": "./src/allowlist.ts",
+    "./guard": "./src/guard.ts",
+    "./presets": "./src/presets.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "undici": "^8.14.0"
+  }
+}

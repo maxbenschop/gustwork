@@ -1,0 +1,48 @@
+{
+  "name": "@gustwork/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "start": "node --import tsx src/index.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests",
+    "check:attach": "node --env-file-if-exists=../../.env --import tsx scripts/check-attach.ts",
+    "load-test": "node --env-file-if-exists=../../.env --import tsx scripts/load-test.ts",
+    "check:egress": "node --env-file-if-exists=../../.env --import tsx scripts/check-egress.ts",
+    "github:app": "node --env-file-if-exists=../../.env --import tsx scripts/create-github-app.ts",
+    "gustwork": "node --env-file-if-exists=../../.env --import tsx scripts/gustwork.ts"
+  },
+  "dependencies": {
+    "@gustwork/attach": "workspace:*",
+    "@gustwork/audit-stream": "workspace:*",
+    "@gustwork/auth": "workspace:*",
+    "@gustwork/core": "workspace:*",
+    "@gustwork/db": "workspace:*",
+    "@gustwork/docs-connectors": "workspace:*",
+    "@gustwork/doctor": "workspace:*",
+    "@gustwork/egress": "workspace:*",
+    "@gustwork/forge-github": "workspace:*",
+    "@gustwork/forge-gitlab": "workspace:*",
+    "@gustwork/forge-bitbucket": "workspace:*",
+    "@gustwork/forge-azure-devops": "workspace:*",
+    "@gustwork/gateway": "workspace:*",
+    "@gustwork/harness": "workspace:*",
+    "@gustwork/notify": "workspace:*",
+    "@gustwork/sandbox": "workspace:*",
+    "@gustwork/sandbox-firecracker": "workspace:*",
+    "@gustwork/sandbox-k8s": "workspace:*",
+    "@gustwork/slack": "workspace:*",
+    "@gustwork/telemetry": "workspace:*",
+    "@gustwork/trackers": "workspace:*",
+    "@opentelemetry/api": "^1.9.0",
+    "drizzle-orm": "^0.45.0",
+    "pg-boss": "^12.0.0",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@opentelemetry/sdk-trace-node": "^2.12.0",
+    "drizzle-kit": "^0.31.0"
+  }
+}

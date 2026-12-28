@@ -1,0 +1,23 @@
+{
+  "name": "@gustwork/attach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./token": "./src/token.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "ssh2": "^1.17.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/ssh2": "^1.15.6",
+    "@types/ws": "^8.18.2"
+  }
+}

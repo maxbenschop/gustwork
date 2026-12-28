@@ -1,0 +1,404 @@
+# Publishes a release when a vX.Y.Z tag is pushed (docs/releases.md):
+#   1. multi-arch images (amd64, arm64) for web, worker (which also runs gustwork-migrate), console and
+#      sandbox to ghcr.io/maxbenschop/gustwork-*, all scanned with Trivy before any is pushed, with an SBOM
+#      and provenance attached; tagged once all of them exist for both platforms, and signed with cosign
+#      (keyless, this workflow's GitHub identity);
+#   2. the Helm chart to oci://ghcr.io/maxbenschop/charts/gustwork, signed the same way;
+#   3. a GitHub Release with upgrade steps, notes from merged PRs, and a docker-compose.yml
+#      pinned to this version;
+#   4. the offline bundles (amd64, arm64) for installs without internet access, signed and
+#      attached to that release (docs/air-gapped.md).
+#
+# The arm64 images are built on ubuntu-24.04-arm, one of GitHub's standard runners: public repositories
+# have it for free, and in a private one its minutes count towards the plan's, like ubuntu-latest's.
+#
+# Every job has a time limit: without one, a job that hangs goes on for six hours.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/maxbenschop
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      latest: ${{ steps.v.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all tags, to tell whether this is the newest stable release
+      - id: v
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # package.json and Chart.yaml must already say this version (pnpm release:version).
+          node scripts/release-version.mjs --check "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          # A stable release is cut from main, or from a release/X.Y branch when it patches an older
+          # minor. A pre-release may be cut from preview, to try what is about to be promoted
+          # (docs/releases.md).
+          if [[ "$version" != *-* ]]; then
+            git rev-parse --verify -q origin/main > /dev/null || git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+            approved=false
+            for branch in origin/main $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*'); do
+              if git merge-base --is-ancestor HEAD "$branch"; then approved=true; echo "$GITHUB_REF_NAME is on ${branch#origin/}"; break; fi
+            done
+            if [[ "$approved" != true ]]; then
+              echo "::error::$GITHUB_REF_NAME points at a commit that is on neither main nor a release/ branch. Promote preview to main first, or tag a pre-release (v$version-rc.1)."
+              exit 1
+            fi
+          fi
+          # `latest` (image tag and GitHub's Latest release) only moves for the highest stable
+          # version, so a patch for an older supported minor (v1.4.3 after v1.5.0) does not take it.
+          newest="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+          if [[ "$version" != *-* && "$GITHUB_REF_NAME" == "$newest" ]]; then latest=true; else latest=false; fi
+          echo "newest stable tag: ${newest:-none}; latest=$latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+  # A stable release needs a week of green nightly end-to-end runs on preview (docs/e2e.md).
+  # Enforced once the suite is configured (the GUSTWORK_E2E_REPO variable); GUSTWORK_E2E_GATE=off
+  # lets one release through, and a pre-release is not held back.
+  e2e-gate:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Seven green nights
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          E2E_REPO: ${{ vars.GUSTWORK_E2E_REPO }}
+          E2E_GATE: ${{ vars.GUSTWORK_E2E_GATE }}
+        run: |
+          if [ "$PRERELEASE" = "true" ]; then echo "Pre-release: the end-to-end gate does not apply."; exit 0; fi
+          if [ "$E2E_GATE" = "off" ]; then echo "::warning::The end-to-end release gate is switched off (GUSTWORK_E2E_GATE=off)."; exit 0; fi
+          if [ -z "$E2E_REPO" ]; then echo "::warning::The end-to-end suite is not configured (GUSTWORK_E2E_REPO), so this release was not gated on it. See docs/e2e.md."; exit 0; fi
+          node scripts/e2e-release-gate.mjs
+
+  # Every image is built and scanned before any is pushed: a critical CVE with a fix available in
+  # one image stops the whole release, so tags (latest included) never point at a half release.
+  scan:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false # report every image's scan, not only the first failure
+      matrix:
+        include:
+          - { name: gustwork-web, context: ., dockerfile: apps/web/Dockerfile }
+          - { name: gustwork-worker, context: ., dockerfile: apps/worker/Dockerfile }
+          - { name: gustwork-console, context: ., dockerfile: apps/console/Dockerfile }
+          - { name: gustwork-sandbox, context: docker/sandbox, dockerfile: docker/sandbox/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build for scanning (amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          tags: scan/${{ matrix.name }}:${{ needs.version.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.name }}:${{ needs.version.outputs.version }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+  # Every image for both platforms, each on a runner of its own kind: emulating arm64 is much slower, and
+  # Node 26 crashes in it now and then ("Illegal instruction", gustwork#424). Pushed without a tag, so
+  # nobody pulls a version that isn't complete.
+  build:
+    needs: [version, scan, e2e-gate]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    # Each job of the matrix sets its own; GitHub combines them, and keeps them when only some run again.
+    outputs:
+      gustwork-web-amd64: ${{ steps.digest.outputs.gustwork-web-amd64 }}
+      gustwork-web-arm64: ${{ steps.digest.outputs.gustwork-web-arm64 }}
+      gustwork-worker-amd64: ${{ steps.digest.outputs.gustwork-worker-amd64 }}
+      gustwork-worker-arm64: ${{ steps.digest.outputs.gustwork-worker-arm64 }}
+      gustwork-console-amd64: ${{ steps.digest.outputs.gustwork-console-amd64 }}
+      gustwork-console-arm64: ${{ steps.digest.outputs.gustwork-console-arm64 }}
+      gustwork-sandbox-amd64: ${{ steps.digest.outputs.gustwork-sandbox-amd64 }}
+      gustwork-sandbox-arm64: ${{ steps.digest.outputs.gustwork-sandbox-arm64 }}
+    strategy:
+      fail-fast: true
+      matrix:
+        name: [gustwork-web, gustwork-worker, gustwork-console, gustwork-sandbox]
+        arch: [amd64, arm64]
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { name: gustwork-web, context: ., dockerfile: apps/web/Dockerfile }
+          - { name: gustwork-worker, context: ., dockerfile: apps/worker/Dockerfile }
+          - { name: gustwork-console, context: ., dockerfile: apps/console/Dockerfile }
+          - { name: gustwork-sandbox, context: docker/sandbox, dockerfile: docker/sandbox/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Only for the labels: the publish job makes the tags.
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ matrix.name }}
+          tags: type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.name }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - name: Build and push, without a tag
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ matrix.name }},push=true,push-by-digest=true,name-canonical=true
+          labels: ${{ steps.meta.outputs.labels }}
+          # The /source page on hosted shows which commit runs (AGPL, HALL-54).
+          build-args: |
+            GUSTWORK_COMMIT=${{ github.sha }}
+            GUSTWORK_VERSION=${{ needs.version.outputs.version }}
+          # SBOM (BuildKit's Syft scanner) and SLSA provenance, stored with the image as attestations.
+          sbom: true
+          provenance: mode=max
+          # The layers the scan built (amd64): what was scanned is what is pushed.
+          cache-from: type=gha,scope=${{ matrix.name }}
+      - id: digest
+        run: echo "${{ matrix.name }}-${{ matrix.arch }}=${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
+
+  # The only job that tags images, after every one of them exists for both platforms. The tags versions
+  # share (X.Y, latest) move last, when each image has its own and is signed, so a release that fails
+  # earlier leaves them on the version before, on every image. Running the failed jobs again finishes it.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signing
+    env:
+      IMAGES: gustwork-web gustwork-worker gustwork-console gustwork-sandbox
+      DIGESTS: ${{ toJSON(needs.build.outputs) }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # One index per image, of both platforms and the attestations of each.
+      - name: Tag X.Y.Z
+        run: |
+          for name in $IMAGES; do
+            image="$REGISTRY/$name"
+            amd64="$(jq -er --arg name "$name-amd64" '.[$name]' <<< "$DIGESTS")"
+            arm64="$(jq -er --arg name "$name-arm64" '.[$name]' <<< "$DIGESTS")"
+            docker buildx imagetools create --tag "$image:$VERSION" "$image@$amd64" "$image@$arm64"
+          done
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign and verify
+        run: |
+          for name in $IMAGES; do
+            image="$REGISTRY/$name"
+            digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{ .Manifest.Digest }}')"
+            cosign sign --yes "$image@$digest"
+            cosign verify "$image:$VERSION" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done
+      # The same digest under another name, so what is signed stays signed. A pre-release (X.Y.Z-rc.1) has
+      # only its own tag, and latest is for the newest stable release.
+      - name: Move X.Y and latest
+        if: needs.version.outputs.prerelease == 'false'
+        env:
+          LATEST: ${{ needs.version.outputs.latest }}
+        run: |
+          for name in $IMAGES; do
+            image="$REGISTRY/$name"
+            tags=(--tag "$image:${VERSION%.*}")
+            if [ "$LATEST" = true ]; then tags+=(--tag "$image:latest"); fi
+            docker buildx imagetools create "${tags[@]}" "$image:$VERSION"
+          done
+
+  chart:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Package and push
+        id: push
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm lint docker/helm/gustwork
+          helm package docker/helm/gustwork --destination dist
+          helm push "dist/gustwork-${VERSION}.tgz" "oci://${REGISTRY}/charts" 2>&1 | tee push.log
+          echo "digest=$(grep -o 'sha256:[0-9a-f]*' push.log | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Sign
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART: ${{ env.REGISTRY }}/charts/gustwork@${{ steps.push.outputs.digest }}
+        run: |
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "$CHART"
+
+  release:
+    needs: [version, publish, chart]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write notes and assets
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          # docker-compose.yml with this version as its default, so the downloaded file pins itself.
+          sed "s/\${GUSTWORK_VERSION:-latest}/\${GUSTWORK_VERSION:-${VERSION}}/g" docker-compose.yml > dist/docker-compose.yml
+          grep -q "gustwork-web:\${GUSTWORK_VERSION:-${VERSION}}" dist/docker-compose.yml
+          # Without the checkout's development database password: a release has no default one.
+          sed 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=/' .env.example > dist/env.example
+          grep -qx 'POSTGRES_PASSWORD=' dist/env.example
+          # The one-server installer and its compose layer (docs/install.md); it downloads both from this release.
+          cp deploy/install.sh deploy/compose.server.yml dist/
+
+          # Merged PRs since the previous release, grouped by .github/release.yml.
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body > generated.md
+
+          {
+            echo "## Breaking changes / upgrade steps"
+            echo
+            if [[ -f "docs/upgrades/${VERSION}.md" ]]; then cat "docs/upgrades/${VERSION}.md"; else echo "None. Pull the new images and restart; the schema upgrades itself."; fi
+            echo
+            echo "## Install"
+            echo
+            echo "On one server, with HTTPS ([docs/install.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/install.md)):"
+            echo
+            echo '```sh'
+            echo "curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/install.sh | sudo sh -s -- install --version ${VERSION}"
+            echo '```'
+            echo
+            echo "Or by hand:"
+            echo
+            echo '```sh'
+            echo "curl -fsSLO https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/docker-compose.yml"
+            echo "curl -fsSL -o .env https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/env.example"
+            echo "# in .env: set GUSTWORK_SECRET_KEY (openssl rand -base64 32) and POSTGRES_PASSWORD (openssl rand -hex 24)"
+            echo "docker compose up -d"
+            echo
+            echo "helm install gustwork oci://${REGISTRY}/charts/gustwork --version ${VERSION}"
+            echo '```'
+            echo
+            echo "Images: \`${REGISTRY}/gustwork-web:${VERSION}\`, \`gustwork-worker:${VERSION}\`, \`gustwork-console:${VERSION}\` (hosted only), \`gustwork-sandbox:${VERSION}\` (amd64, arm64), signed with cosign. See [docs/releases.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/releases.md#verifying-a-release) to verify them."
+            echo
+            cat generated.md
+          } > notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          LATEST: ${{ needs.version.outputs.latest }}
+        run: |
+          # --latest explicitly, so a patch for an older minor never becomes the release that
+          # releases/latest/download/docker-compose.yml serves.
+          flags=("--latest=${LATEST}")
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Gustwork $GITHUB_REF_NAME" \
+            --notes-file notes.md "${flags[@]}" dist/docker-compose.yml dist/env.example dist/install.sh dist/compose.server.yml
+
+  # Everything an install without internet access needs, in one signed archive per architecture
+  # (docs/air-gapped.md): the images just published, the chart, the compose files and `gustwork`.
+  offline-bundle:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: read
+      id-token: write # keyless cosign signing
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # Signed in, because the images pushed a moment ago can still be private: GitHub creates a
+      # package private, so a first release's are until their visibility is changed.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the bundle from the published images
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: scripts/offline-bundle.sh --version "$VERSION" --images pull --platform "$PLATFORM" --out dist
+      - name: Sign and attach
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          archive="$(ls gustwork-offline-*.tar.gz)"
+          cosign sign-blob --yes --bundle "$archive.cosign.bundle" "$archive"
+          files=("$archive.sha256" "$archive.cosign.bundle")
+          # A release asset can be 2 GB at most: a larger archive goes up in parts (cat them back together).
+          if [ "$(stat -c %s "$archive")" -gt 1900000000 ]; then
+            split -b 1900m -d "$archive" "$archive.part-"
+            files+=("$archive".part-*)
+          else
+            files+=("$archive")
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

@@ -1,0 +1,10 @@
+{
+  "name": "@gustwork/forge-bitbucket",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./webhook": "./src/webhook.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run --passWithNoTests" },
+  "dependencies": { "@gustwork/core": "workspace:*" },
+  "devDependencies": { "@gustwork/forge-conformance": "workspace:*" }
+}

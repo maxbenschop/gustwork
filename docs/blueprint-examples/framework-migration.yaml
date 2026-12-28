@@ -1,0 +1,28 @@
+# Instructions: what to migrate from and to, and any codemod to run first,
+# e.g. "Enzyme to React Testing Library in src/components".
+name: framework-migration
+use: implement
+owner: platform
+description: The migration a codemod can't finish. Runs the codemod if there is one, then an agent migrates what is left.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  # Repositories that have a codemod script run it here; the rest skip it.
+  - { id: codemod, kind: run, cmd: "npm run codemod --if-present", allowFail: true }
+  - id: migrate
+    kind: agent
+    timeoutMinutes: 90
+    prompt: |
+      Migrate {{repo}}: {{instructions}}.
+      A codemod may already have done the mechanical part; its output was:
+      {{codemod}}
+      Find every remaining use of the old framework in the scope given, migrate
+      it by hand, and keep behaviour the same. Run the tests for each area you
+      touch. Leave a short summary of anything you could not migrate, and why,
+      in .gustwork/migration-notes.md. Do not commit that file.
+  - { id: lint, kind: run, cmd: "npm run lint --if-present -- --fix", allowFail: true }
+  - { id: push, kind: push, message: "Migrate: {{instructions}}" }
+  - { id: pr, kind: open_pr, title: "Migrate: {{instructions}}" }
+  # Migrations break in CI more often than upgrades; allow two fix attempts.
+  - { id: ci, kind: ci_loop, maxRounds: 3 }
+  - { id: review, kind: review, reviewers: [correctness, tests] }

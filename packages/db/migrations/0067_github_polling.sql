@@ -1,0 +1,1 @@
+ALTER TABLE "github_apps" ADD COLUMN "polled_until" timestamp with time zone;

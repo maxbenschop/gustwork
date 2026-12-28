@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "secret_key_saved_at" timestamp with time zone;

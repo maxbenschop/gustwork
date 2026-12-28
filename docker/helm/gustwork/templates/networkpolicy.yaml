@@ -1,0 +1,83 @@
+{{- if .Values.networkPolicy.enabled }}
+# Incoming connections only: what the web app and the workers call out to is not limited here
+# (see networkPolicy in values.yaml). The kubelet's probes are not subject to these.
+{{- if .Values.web.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-web
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "gustwork.webSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 3000 }
+      {{- with .Values.networkPolicy.webFrom }}
+      # This namespace always: `helm test` and the workers.
+      from:
+        - podSelector: {}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "gustwork.workerSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Sandboxes, to the egress proxy and nothing else.
+    - ports:
+        - { protocol: TCP, port: {{ .Values.sandbox.proxyPort }} }
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.sandbox.namespace }}
+    # People, to the terminal and SSH gateways. Both ask for a short-lived credential.
+    - ports:
+        - { protocol: TCP, port: 3200 }
+        {{- if .Values.worker.attach.ssh.enabled }}
+        - { protocol: TCP, port: 2222 }
+        {{- end }}
+      {{- with .Values.networkPolicy.attachFrom }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    # Probes and Prometheus: this namespace, and whoever networkPolicy.metricsFrom names.
+    - ports:
+        - { protocol: TCP, port: 9464 }
+      from:
+        - podSelector: {}
+        {{- with .Values.networkPolicy.metricsFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- if .Values.postgresql.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-postgresql
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "gustwork.postgresSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 5432 }
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gustwork
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- if .Values.worker.autoscaling.enabled }}
+        # KEDA counts runs from its own namespace, whichever that is.
+        - namespaceSelector: {}
+        {{- end }}
+{{- end }}
+{{- end }}

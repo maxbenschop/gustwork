@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ALTER COLUMN "auto_review" SET DEFAULT 'agent';

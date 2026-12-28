@@ -1,0 +1,13 @@
+name: plan
+use: plan
+description: Research the code and write a reviewable plan that ends in a stack of small PRs.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone }
+  - { id: docs, kind: docs }
+  - id: write-plan
+    kind: agent
+    prompt: "@agents/plan.md"
+    output: { kind: plan, from: "file:.gustwork/plan.md" }
+    timeoutMinutes: 30
+    tools: [code_search]

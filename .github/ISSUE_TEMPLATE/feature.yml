@@ -1,0 +1,85 @@
+name: Feature
+description: Propose a feature or an improvement. UI changes need UX research before work starts.
+labels: ["type: feature"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Pick every part this touches.
+      multiple: true
+      options:
+        - UI
+        - API
+        - Worker
+        - Sandbox
+        - CLI
+        - Integrations (GitHub, Slack, issue trackers)
+        - Docs
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or impossible today, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: How another product does it
+      description: Link a source. Say what we copy and what we deliberately do differently.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What we build, at the level of behaviour, data and APIs.
+    validations:
+      required: true
+  - type: dropdown
+    id: ui
+    attributes:
+      label: Does this change the UI?
+      options:
+        - "No"
+        - "Yes, so the UX research below is required"
+    validations:
+      required: true
+  - type: textarea
+    id: ux
+    attributes:
+      label: UX research (required for UI changes)
+      description: Follow docs/design/ux-research.md. Fill every heading; write "Not applicable" only with a reason.
+      value: |
+        **Who uses it and when**
+
+        **What the best tools do**
+
+        **Recommended UX for Gustwork**
+
+        **States** (empty, loading, error, no permission)
+
+        **Edge cases**
+
+        **Accessibility**
+
+        **How we will know it works**
+
+        **Open questions**
+  - type: textarea
+    id: ui-expected
+    attributes:
+      label: Expected behaviour and screens (UI changes)
+      description: >-
+        Sketches, mockups or screenshots of today's screen. Name the components from docs/design/README.md
+        it uses (PageHeader, table, StatusPill, Dialog...) and anything the guide doesn't cover yet.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: A checklist a reviewer can verify.
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+Gustwork {{ .Chart.AppVersion }} is installed as "{{ .Release.Name }}" in namespace {{ .Release.Namespace }}.
+
+{{- if include "gustwork.url" . }}
+
+  Open {{ include "gustwork.url" . }}
+{{- else }}
+
+  No host is set, so nothing is published. To look around:
+    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-web 3000:{{ .Values.web.service.port }}
+  For a real install set host and ingress.enabled (docs/deploy-kubernetes.md).
+{{- end }}
+
+  The first visit asks for a one-time setup code, printed in the web app's log:
+    kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }}-web | grep -i setup
+
+  Check the install:
+    helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- if .Values.postgresql.enabled }}
+
+  This release runs its own Postgres, for evaluation only: it has no backups.
+{{- end }}
+{{- if .Values.worker.attach.ssh.enabled }}
+{{- if and (eq .Values.worker.attach.ssh.service.type "ClusterIP") (not .Values.worker.attach.ssh.host) }}
+
+  SSH to sandboxes is only reachable inside the cluster (worker.attach.ssh.service.type=ClusterIP),
+  and runs show the in-cluster address. To publish it, see "Terminals and SSH" in
+  docs/deploy-kubernetes.md.
+{{- else if ne .Values.worker.attach.ssh.service.type "ClusterIP" }}
+
+  SSH to sandboxes: point {{ .Values.worker.attach.ssh.host }} at the worker SSH Services, one per worker:
+    kubectl -n {{ .Release.Namespace }} get svc -l app.kubernetes.io/instance={{ .Release.Name }} | grep -- -ssh
+{{- end }}
+{{- end }}

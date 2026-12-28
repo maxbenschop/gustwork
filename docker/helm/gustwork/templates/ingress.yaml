@@ -1,0 +1,64 @@
+{{- if or .Values.ingress.enabled .Values.httpRoute.enabled }}
+{{- $host := required "host is required with ingress.enabled or httpRoute.enabled, e.g. --set host=gustwork.example.com" .Values.host }}
+{{- $slots := int (include "gustwork.workerSlots" .) }}
+{{- if .Values.ingress.enabled }}
+# The web app at /, and each worker's terminal gateway (a WebSocket) at /_attach/<worker>: a
+# browser terminal must reach the worker that holds the sandbox.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName | default (printf "%s-tls" .Release.Name) }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          {{- range $i := until $slots }}
+          - path: /_attach/{{ $.Release.Name }}-worker-{{ $i }}
+            pathType: Prefix
+            backend:
+              service: { name: {{ $.Release.Name }}-worker-{{ $i }}, port: { name: terminal } }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ .Release.Name }}-web, port: { name: http } }
+{{- end }}
+{{- if .Values.httpRoute.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs: {{- required "httpRoute.parentRefs is required: the Gateway to attach to" .Values.httpRoute.parentRefs | toYaml | nindent 4 }}
+  hostnames: [{{ $host | quote }}]
+  rules:
+    {{- range $i := until $slots }}
+    - matches:
+        - path: { type: PathPrefix, value: /_attach/{{ $.Release.Name }}-worker-{{ $i }} }
+      backendRefs:
+        - { name: {{ $.Release.Name }}-worker-{{ $i }}, port: 3200 }
+    {{- end }}
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - { name: {{ .Release.Name }}-web, port: {{ .Values.web.service.port }} }
+{{- end }}
+{{- end }}

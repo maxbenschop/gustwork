@@ -1,0 +1,102 @@
+{{- if .Values.postgresql.enabled }}
+# Evaluation only: one Postgres, no backups, no failover. Production uses a managed Postgres
+# through DATABASE_URL in existingSecret (docs/deploy-kubernetes.md).
+{{- $name := printf "%s-postgresql" .Release.Name }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- $password := "" }}
+{{- if and $existing $existing.data }}
+{{- $password = index $existing.data "password" | b64dec }}
+{{- else }}
+{{- $password = randAlphaNum 32 }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+  # Kept on uninstall with the volume: a new password would not open the old data.
+  annotations:
+    "helm.sh/resource-policy": keep
+stringData:
+  password: {{ $password | quote }}
+  # The full name: KEDA reads this from its own namespace when worker.autoscaling is on.
+  DATABASE_URL: {{ printf "postgres://gustwork:%s@%s.%s.svc:5432/gustwork" $password $name .Release.Namespace | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "gustwork.postgresSelector" . | nindent 4 }}
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "gustwork.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "gustwork.postgresSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gustwork.postgresSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - { name: POSTGRES_USER, value: gustwork }
+            - { name: POSTGRES_DB, value: gustwork }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $name }}, key: password }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          readinessProbe:
+            exec: { command: [pg_isready, -q, -U, gustwork, -d, gustwork] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: [pg_isready, -q, -U, gustwork, -d, gustwork] }
+            periodSeconds: 15
+            failureThreshold: 6
+          {{- with .Values.postgresql.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.postgresql.storage.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.storage.size }}
+{{- end }}

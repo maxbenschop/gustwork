@@ -1,0 +1,99 @@
+name: Security scans
+
+# Known vulnerabilities in what Gustwork ships (docs/security.md, "Supply chain and scanning"):
+# the dependency tree, and each published image as built from this commit.
+#
+# Weekly, because advisories appear without the code changing, and on pull requests that change
+# what is scanned, so an update that brings a vulnerability in is caught before it merges. It is
+# not part of CI on every pull request: a new advisory would then fail changes that have nothing
+# to do with it. The release workflow runs the image scan again as a gate (docs/releases.md).
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - "**/package.json"
+      - "**/Dockerfile"
+      - .github/workflows/security.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Advisories for the packages in pnpm-lock.yaml. High and critical fail; lower ones are listed.
+  dependencies:
+    # Not again for a promotion (preview into main): it ran on the pull request into preview.
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'preview'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
+
+  # The same build and the same scanner as the release gate, with the same bar: a critical
+  # vulnerability that has a fix fails. High ones are listed in the job's log without failing it.
+  images:
+    # Not again for a promotion (preview into main): it ran on the pull request into preview.
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'preview'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # report every image, not only the first failure
+      matrix:
+        include:
+          - { name: gustwork-web, context: ., dockerfile: apps/web/Dockerfile }
+          - { name: gustwork-worker, context: ., dockerfile: apps/worker/Dockerfile }
+          - { name: gustwork-console, context: ., dockerfile: apps/console/Dockerfile }
+          - { name: gustwork-sandbox, context: docker/sandbox, dockerfile: docker/sandbox/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build for scanning (amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          tags: scan/${{ matrix.name }}:${{ github.sha }}
+          # Read-only: the CI workflow on preview and main keeps this cache warm.
+          cache-from: type=gha,scope=${{ matrix.name }}
+      - name: List high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.name }}:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+      - name: Fail on a critical vulnerability with a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.name }}:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      # Not a scan, but here because this job has just built the image, and runs when its Dockerfile changes: the
+      # agent CLIs in it must still work the way Gustwork runs them (docs/releases.md, "Agent CLIs").
+      - if: ${{ !cancelled() && matrix.name == 'gustwork-sandbox' }}
+        uses: pnpm/action-setup@v6
+      - if: ${{ !cancelled() && matrix.name == 'gustwork-sandbox' }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Run both agent CLIs against a stand-in model
+        if: ${{ !cancelled() && matrix.name == 'gustwork-sandbox' }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm gustwork check agents --image scan/gustwork-sandbox:${{ github.sha }}

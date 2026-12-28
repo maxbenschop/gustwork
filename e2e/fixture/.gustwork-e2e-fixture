@@ -1,0 +1,1 @@
+This repository is the fixture of Gustwork's end-to-end suite. The suite force-pushes over its default branch and closes its pull requests and issues before every run, and refuses to do that to a repository without this file.

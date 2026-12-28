@@ -1,0 +1,46 @@
+{
+  "name": "@gustwork/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@gustwork/attach": "workspace:*",
+    "@gustwork/audit-stream": "workspace:*",
+    "@gustwork/auth": "workspace:*",
+    "@gustwork/core": "workspace:*",
+    "@gustwork/db": "workspace:*",
+    "@gustwork/directory-google": "workspace:*",
+    "@gustwork/docs-connectors": "workspace:*",
+    "@gustwork/egress": "workspace:*",
+    "@gustwork/forge-github": "workspace:*",
+    "@gustwork/forge-azure-devops": "workspace:*",
+    "@gustwork/forge-gitlab": "workspace:*",
+    "@gustwork/forge-bitbucket": "workspace:*",
+    "@gustwork/gateway": "workspace:*",
+    "@gustwork/notify": "workspace:*",
+    "@gustwork/slack": "workspace:*",
+    "@gustwork/telemetry": "workspace:*",
+    "@gustwork/trackers": "workspace:*",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "drizzle-orm": "^0.45.0",
+    "lucide-react": "^1.85.0",
+    "next": "16.4.6",
+    "pg-boss": "^12.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0"
+  }
+}

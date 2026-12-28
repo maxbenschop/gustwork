@@ -1,0 +1,17 @@
+name: restack-stack
+use: implement
+description: >
+  Started by the worker when a PR of a stack merges on GitHub while PRs above
+  it are still open. Rebases those PRs onto the branch the merged one went
+  into, force-pushes them and points their PRs there. A workspace set to merge
+  restacks merges that branch into each PR instead and pushes without force.
+  No agent runs, so no model calls are made. A conflict, or a force-push the
+  host refuses, stops at that PR and marks it Needs you.
+  The web app starts it too, to carry out the answer about a PR closed on
+  GitHub without merging: drop its commits from the PRs above, keep them in
+  the PR above, or close the PRs above.
+timeoutMinutes: 30
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone }
+  - { id: restack, kind: restack }

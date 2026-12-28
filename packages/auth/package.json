@@ -1,0 +1,31 @@
+{
+  "name": "@gustwork/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./slug": "./src/slug.ts",
+    "./webauthn-types": "./src/webauthn-types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gustwork/db": "workspace:*",
+    "@gustwork/egress": "workspace:*",
+    "@node-saml/node-saml": "5.2.0",
+    "@simplewebauthn/server": "14.1.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "drizzle-orm": "^0.45.0",
+    "nodemailer": "^10.6.2",
+    "openid-client": "^6.9.1"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "drizzle-kit": "^0.31.0",
+    "jose": "^6.2.19",
+    "xml-crypto": "6.4.0"
+  }
+}

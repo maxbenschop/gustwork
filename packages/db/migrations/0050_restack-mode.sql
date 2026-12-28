@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "restack_mode" text DEFAULT 'rebase' NOT NULL;

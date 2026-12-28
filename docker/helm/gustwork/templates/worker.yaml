@@ -1,0 +1,288 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+  {{- with .Values.worker.serviceAccountAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+---
+# A headless Service: it names the worker Pods (<release>-worker-0, -1...) and nothing connects through it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "gustwork.workerSelector" . | nindent 4 }}
+  ports:
+    - { name: metrics, port: 9464, targetPort: metrics }
+---
+# A StatefulSet, so every worker has a name that stays: people reach a sandbox through the worker
+# that runs it, at that worker's own terminal route and SSH port (the Services below).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels:
+    {{- include "gustwork.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  serviceName: {{ .Release.Name }}-worker
+  {{- if not .Values.worker.autoscaling.enabled }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  # Scaling up starts workers together; an upgrade still replaces them one at a time.
+  podManagementPolicy: Parallel
+  updateStrategy: {{- toYaml .Values.worker.updateStrategy | nindent 4 }}
+  selector:
+    matchLabels: {{- include "gustwork.workerSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gustwork.workerSelector" . | nindent 8 }}
+        {{- with .Values.worker.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.worker.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}-worker
+      # Service links would set GUSTWORK_ATTACH_PORT=tcp://... for the Service below, over the worker's own setting.
+      enableServiceLinks: false
+      # On SIGTERM a worker takes no new runs and lets its own finish for worker.drainSeconds, then
+      # hands the rest off (docs/architecture.md, "Shutdown"). The rest is time to do that and close.
+      terminationGracePeriodSeconds: {{ add (int .Values.worker.drainSeconds) 90 }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "gustwork.bundledInit" . | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "gustwork.image" (dict "name" "worker" "image" .Values.worker.image "root" .) | quote }}
+          imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+          command: [gustwork-worker]
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+          env:
+            {{- include "gustwork.tmpEnv" . | nindent 12 }}
+            {{- include "gustwork.caEnv" . | indent 12 }}
+            {{- include "gustwork.databaseEnv" . | indent 12 }}
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            {{- with include "gustwork.url" . }}
+            - name: GUSTWORK_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: GUSTWORK_WORKER_DRAIN_SECONDS
+              value: {{ .Values.worker.drainSeconds | quote }}
+            # Each worker's own addresses, written on the runs whose sandboxes it holds.
+            - name: GUSTWORK_ATTACH_URL
+              value: {{ include "gustwork.attachUrl" . | quote }}
+            {{- if .Values.worker.attach.ssh.enabled }}
+            - name: GUSTWORK_SSH_HOST
+              value: {{ printf "%s:%d" (include "gustwork.sshHost" .) (int .Values.worker.attach.ssh.port) | quote }}
+            # Worker N's public SSH port is worker 0's plus N.
+            - name: GUSTWORK_SSH_PORT_OFFSET
+              valueFrom: { fieldRef: { fieldPath: "metadata.labels['apps.kubernetes.io/pod-index']" } }
+            {{- else }}
+            - name: GUSTWORK_SSH_PORT
+              value: "0"
+            {{- end }}
+            - name: GUSTWORK_SANDBOX_PROVIDER
+              value: kubernetes
+            # Each sandbox talks to the worker that leased it its access: this Pod.
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: GUSTWORK_K8S_NAMESPACE
+              value: {{ .Values.sandbox.namespace | quote }}
+            - name: GUSTWORK_K8S_NETWORK_POLICY
+              value: external
+            - name: GUSTWORK_SANDBOX_EGRESS
+              value: {{ .Values.sandbox.egress | quote }}
+            - name: GUSTWORK_EGRESS_PORT
+              value: {{ .Values.sandbox.proxyPort | quote }}
+            - name: GUSTWORK_SANDBOX_IMAGE
+              value: {{ include "gustwork.sandboxImage" . | quote }}
+            - name: GUSTWORK_SANDBOX_CPUS
+              value: {{ .Values.sandbox.cpus | quote }}
+            - name: GUSTWORK_SANDBOX_MEMORY
+              value: {{ .Values.sandbox.memory | quote }}
+            - name: GUSTWORK_K8S_CPU_REQUEST
+              value: {{ .Values.sandbox.cpuRequest | quote }}
+            - name: GUSTWORK_K8S_MEMORY_REQUEST
+              value: {{ .Values.sandbox.memoryRequest | quote }}
+            - name: GUSTWORK_WORKER_CONCURRENCY
+              value: {{ .Values.worker.concurrency | quote }}
+            {{- with .Values.sandbox.runtimeClass }}
+            - name: GUSTWORK_K8S_RUNTIME_CLASS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.sandbox.imagePullSecret }}
+            - name: GUSTWORK_K8S_IMAGE_PULL_SECRET
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.sandbox.podSpec }}
+            - name: GUSTWORK_K8S_POD_SPEC
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- with .Values.sandbox.snapshots.repository }}
+            - name: GUSTWORK_K8S_SNAPSHOT_REPOSITORY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.sandbox.snapshots.insecureRegistries }}
+            - name: GUSTWORK_K8S_REGISTRY_INSECURE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.sandbox.snapshots.authSecret }}
+            - name: GUSTWORK_K8S_REGISTRY_AUTH_FILE
+              value: /etc/gustwork/registry/.dockerconfigjson
+            {{- end }}
+            {{- range $name, $value := .Values.worker.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          ports:
+            - { name: proxy, containerPort: {{ .Values.sandbox.proxyPort }} }
+            - { name: terminal, containerPort: 3200 }
+            - { name: ssh, containerPort: 2222 }
+            # Probes and Prometheus (docs/monitoring/README.md). Scrape the pods, e.g. with a PodMonitor.
+            - { name: metrics, containerPort: 9464 }
+          # The start-up test of the sandbox network policy starts two sandboxes: allow for an image pull.
+          startupProbe:
+            httpGet: { path: /health/live, port: metrics }
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /health/ready, port: metrics }
+            periodSeconds: 5
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet: { path: /health/live, port: metrics }
+            periodSeconds: 15
+            timeoutSeconds: 4
+            failureThreshold: 4
+          {{- with .Values.worker.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- include "gustwork.caMount" . | indent 12 }}
+            {{- if .Values.sandbox.snapshots.authSecret }}
+            - { name: registry-auth, mountPath: /etc/gustwork/registry, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- include "gustwork.caVolume" . | indent 8 }}
+        {{- if .Values.sandbox.snapshots.authSecret }}
+        - name: registry-auth
+          secret:
+            secretName: {{ .Values.sandbox.snapshots.authSecret }}
+        {{- end }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- /* One Service per worker for its terminal gateway, and one for SSH, for as many workers as there can be. */}}
+{{- range $i := until (int (include "gustwork.workerSlots" .)) }}
+{{- $pod := printf "%s-worker-%d" $.Release.Name $i }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $pod }}
+  labels: {{- include "gustwork.labels" $ | nindent 4 }}
+spec:
+  type: ClusterIP
+  # A worker that is draining is not ready, and people still need its sandboxes.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "gustwork.workerSelector" $ | nindent 4 }}
+    statefulset.kubernetes.io/pod-name: {{ $pod }}
+  ports:
+    - { name: terminal, port: 3200, targetPort: terminal }
+{{- if $.Values.worker.attach.ssh.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $pod }}-ssh
+  labels: {{- include "gustwork.labels" $ | nindent 4 }}
+  {{- with $.Values.worker.attach.ssh.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $.Values.worker.attach.ssh.service.type }}
+  publishNotReadyAddresses: true
+  {{- if and (eq $.Values.worker.attach.ssh.service.type "LoadBalancer") $.Values.worker.attach.ssh.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges: {{- toYaml $.Values.worker.attach.ssh.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "gustwork.workerSelector" $ | nindent 4 }}
+    statefulset.kubernetes.io/pod-name: {{ $pod }}
+  ports:
+    - name: ssh
+      port: {{ add (int $.Values.worker.attach.ssh.port) $i }}
+      targetPort: ssh
+      {{- if and (eq $.Values.worker.attach.ssh.service.type "NodePort") $.Values.worker.attach.ssh.service.nodePort }}
+      nodePort: {{ add (int $.Values.worker.attach.ssh.service.nodePort) $i }}
+      {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.worker.autoscaling.enabled }}
+---
+# One worker for every `worker.concurrency` runs that are queued or running, so a busy worker is
+# counted until its runs finish. Needs KEDA; it reads the
+# database URL from the worker's environment (worker.autoscaling.databaseUrlEnv).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: StatefulSet, name: {{ .Release.Name }}-worker }
+  minReplicaCount: {{ max (int .Values.worker.autoscaling.minReplicas) 1 }}
+  maxReplicaCount: {{ .Values.worker.autoscaling.maxReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.worker.autoscaling.scaleDownStabilizationSeconds }}
+          policies:
+            - { type: Pods, value: {{ .Values.worker.autoscaling.scaleDownPodsPerMinute }}, periodSeconds: 60 }
+  triggers:
+    - type: postgresql
+      metricType: AverageValue
+      metadata:
+        connectionFromEnv: {{ .Values.worker.autoscaling.databaseUrlEnv }}
+        query: "select count(*) from runs where status in ('queued', 'running', 'taken_over')"
+        targetQueryValue: {{ .Values.worker.concurrency | quote }}
+{{- end }}
+{{- if .Values.worker.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "gustwork.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.worker.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "gustwork.workerSelector" . | nindent 6 }}
+{{- end }}

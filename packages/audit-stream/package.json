@@ -1,0 +1,13 @@
+{
+  "name": "@gustwork/audit-stream",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
+  "dependencies": {
+    "@gustwork/core": "workspace:*",
+    "@gustwork/egress": "workspace:*",
+    "@gustwork/gateway": "workspace:*"
+  }
+}

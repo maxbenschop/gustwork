@@ -1,0 +1,229 @@
+# See docs/deploy-kubernetes.md. values.schema.json checks this file: a misspelled key fails the install.
+
+# A Secret you create before `helm install`, loaded into the web app, the workers and the migration
+# Job as environment variables. docs/deploy-kubernetes.md, "The Secret", lists every key. Required:
+# DATABASE_URL (unless postgresql.enabled) and GUSTWORK_SECRET_KEY.
+existingSecret: gustwork
+
+# Certificate authorities to trust besides the public ones, for a database (RDS, Cloud SQL), a code host
+# or a model server with a certificate from another one: a ConfigMap you create before `helm install`,
+# with one PEM file under `key` that holds them all. For the web app, the workers and the migration Job;
+# docs/deploy-kubernetes.md, "Certificates from another authority".
+caBundle:
+  configMap: ""
+  key: ca.crt
+
+# Where people reach Gustwork, e.g. gustwork.example.com. Sets GUSTWORK_URL, the browser terminal's
+# address, and is the host of the Ingress or HTTPRoute below.
+host: ""
+# https, or http for an evaluation without TLS.
+scheme: https
+
+# An Ingress for the web app and the workers' terminal WebSocket (/_attach/<worker>).
+ingress:
+  enabled: false
+  className: ""
+  # cert-manager: cert-manager.io/cluster-issuer: letsencrypt-prod
+  # ingress-nginx, for long uploads and quiet terminals: nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  annotations: {}
+  tls:
+    enabled: true
+    # The Secret cert-manager writes the certificate to, or one you made. Empty: <release>-tls.
+    secretName: ""
+
+# Or a Gateway API HTTPRoute with the same routes. TLS is the Gateway's.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # - { name: public, namespace: gateways, sectionName: https }
+  parentRefs: []
+
+# Images default to the published releases at the chart's appVersion (docs/releases.md).
+# Set a repository or tag to run your own builds.
+imagePullSecrets: []
+
+web:
+  enabled: true
+  image: { repository: ghcr.io/maxbenschop/gustwork-web, tag: "", pullPolicy: IfNotPresent }
+  # Live updates go through Postgres, so any number of replicas works.
+  replicas: 2
+  # A HorizontalPodAutoscaler on CPU (needs metrics-server). Replaces `replicas`.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+  service: { type: ClusterIP, port: 3000, annotations: {} }
+  # Reverse proxies in front of the web app (GUSTWORK_TRUSTED_PROXIES, docs/security.md), so the audit
+  # log records client addresses. Empty: 1 when the Ingress or HTTPRoute is on, otherwise not set.
+  trustedProxies: ""
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 1Gi }
+  # Extra environment variables that are not secret, e.g. GUSTWORK_LOG_LEVEL.
+  env: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+worker:
+  image: { repository: ghcr.io/maxbenschop/gustwork-worker, tag: "", pullPolicy: IfNotPresent }
+  # Workers are a StatefulSet: people reach a sandbox through the worker that runs it, so each
+  # worker has its own terminal route and SSH port.
+  replicas: 1
+  # Runs each worker takes at once (GUSTWORK_WORKER_CONCURRENCY).
+  concurrency: 4
+  # A worker told to stop (upgrade, scale-down, node drain) takes no new runs and lets the ones it
+  # has finish for this long. Runs still going after that restart their current step on another
+  # worker. Raise it to interrupt less; upgrades and scale-downs then take up to this long per worker.
+  drainSeconds: 600
+  # Scales workers on the runs that are queued or running: one worker per `concurrency` of them.
+  # Needs KEDA (https://keda.sh) in the cluster. Replaces `replicas`.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    # How long the load must stay lower before a worker is removed, and how many go per minute.
+    scaleDownStabilizationSeconds: 300
+    scaleDownPodsPerMinute: 1
+    # The worker environment variable KEDA takes the database URL from. Its role must see every
+    # run: where DATABASE_URL is a role under row-level security (hosted), name
+    # GUSTWORK_SYSTEM_DATABASE_URL here, or the count stays 0 and workers never scale up.
+    databaseUrlEnv: DATABASE_URL
+  podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
+  # StatefulSet update strategy. Workers restart one at a time, each after its drain.
+  updateStrategy: { type: RollingUpdate }
+  attach:
+    # The terminal gateway's address as browsers see it. Empty: <ws|wss>://<host>/_attach/<worker>,
+    # which the Ingress and HTTPRoute serve. May contain $(POD_NAME).
+    url: ""
+    ssh:
+      # ssh and editor access to sandboxes (GUSTWORK_SSH_PORT). false turns the gateway off.
+      enabled: true
+      # The address people connect to, written on every run. It must lead to the Services below,
+      # which `host` (the Ingress) does not. May contain $(POD_NAME), e.g. $(POD_NAME).ssh.example.com.
+      # Required with LoadBalancer and NodePort. Empty with ClusterIP: the Service's name inside
+      # the cluster.
+      host: ""
+      # Worker 0 is reached on this port, worker 1 on the next, and so on.
+      port: 2222
+      service:
+        # One Service per worker. LoadBalancer or NodePort makes SSH reachable from outside the
+        # cluster; ClusterIP keeps it inside (use your own TCP proxy, or `kubectl port-forward`).
+        type: ClusterIP
+        # NodePort only: worker 0's node port; worker 1 gets the next. Set `port` to the same number.
+        nodePort: null
+        # e.g. service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+        annotations: {}
+        loadBalancerSourceRanges: []
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  # Extra environment variables that are not secret, e.g. GUSTWORK_POOL_SIZE. The caps per run
+  # (GUSTWORK_RUN_TOKEN_BUDGET, GUSTWORK_RUN_BUDGET_USD) set here are also given to the web app, which shows them.
+  env: {}
+  podAnnotations: {}
+  # The workers' cloud identity, for model providers that use it instead of a stored key
+  # (docs/cloud-providers.md): annotations on the workers' ServiceAccount, e.g.
+  # eks.amazonaws.com/role-arn (AWS), iam.gke.io/gcp-service-account (Google Cloud) or
+  # azure.workload.identity/client-id (Azure), and labels on their Pods
+  # (azure.workload.identity/use: "true").
+  serviceAccountAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+# A Job that applies database migrations before install and every upgrade, with the
+# worker image (docs/upgrading.md). Turn it off only if you run `pnpm gustwork migrate` yourself.
+migrate:
+  enabled: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# Web, workers and the migration Job run as this user with a read-only root filesystem, no
+# capabilities and the runtime's default seccomp profile. /tmp is an emptyDir.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+# Who may connect to the web app and the workers. Needs a network plugin that enforces
+# NetworkPolicy, which sandboxes need anyway. Outgoing connections are not limited: the web app and
+# the workers call Postgres, GitHub, model providers, your identity provider and the Kubernetes API.
+networkPolicy:
+  enabled: true
+  # Peers (NetworkPolicy `from` entries) that may reach the web port, besides this namespace.
+  # Empty: anything.
+  # - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+  webFrom: []
+  # Peers that may reach the workers' terminal and SSH gateways. Empty: anything.
+  attachFrom: []
+  # Peers besides this namespace that may reach the workers' probe and metrics port (9464).
+  # - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  metricsFrom: []
+
+# A single Postgres inside the release, for evaluation only: no backups, no failover, and
+# `helm uninstall` leaves its volume behind. Production uses a managed Postgres (RDS, Cloud SQL...)
+# through DATABASE_URL in the Secret. On: the chart sets DATABASE_URL itself, and the web app and
+# the workers migrate as they start instead of in a Job before the install.
+postgresql:
+  enabled: false
+  image: { repository: postgres, tag: "17", pullPolicy: IfNotPresent }
+  storage: { size: 10Gi, storageClassName: "" }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# `helm test`: a Pod that checks the web app and every worker report ready.
+tests:
+  enabled: true
+
+sandbox:
+  # Sandbox Pods run here and nowhere else. Nothing else should run in it.
+  namespace: gustwork-sandboxes
+  createNamespace: true
+  # The default image (GUSTWORK_SANDBOX_IMAGE); environments name their own. Nodes must be able to pull it.
+  # Empty: ghcr.io/maxbenschop/gustwork-sandbox at the chart's appVersion.
+  image: ""
+  # A RuntimeClass for stronger isolation, e.g. gvisor or kata. Empty: the cluster's default runtime.
+  runtimeClass: ""
+  # Limits per sandbox, and what each one reserves on a node.
+  cpus: 4
+  memory: 8g
+  cpuRequest: 250m
+  memoryRequest: 512Mi
+  # A kubernetes.io/dockerconfigjson Secret in the sandbox namespace, for private images and snapshots.
+  imagePullSecret: ""
+  # Merged into every sandbox Pod's spec: nodeSelector, tolerations, priorityClassName...
+  podSpec: {}
+  # "proxy": sandboxes reach only the workers' egress proxy. "open": the whole internet (experiments only).
+  egress: proxy
+  # The port of the workers' egress proxy and gateways.
+  proxyPort: 3128
+  # Caps what all sandboxes together may use. Empty: no quota.
+  resourceQuota: {}
+  #   pods: "50"
+  #   limits.cpu: "200"
+  #   limits.memory: 400Gi
+  snapshots:
+    # Where repo snapshots are pushed, e.g. registry.internal/gustwork/snapshots. Empty: no snapshots.
+    repository: ""
+    # A kubernetes.io/dockerconfigjson Secret in the release namespace the workers push with.
+    # The same credentials must be in sandbox.imagePullSecret so nodes can pull.
+    authSecret: ""
+    # Registries reached over plain HTTP, comma-separated.
+    insecureRegistries: ""

@@ -1,0 +1,50 @@
+{
+  "object_kind": "push",
+  "event_name": "push",
+  "before": "9da33c2feab61448a72662f09b92fb87ab3704e6",
+  "after": "e08f297055d0ebce701b70bfc393c181a366db0f",
+  "ref": "refs/heads/main",
+  "ref_protected": true,
+  "checkout_sha": "e08f297055d0ebce701b70bfc393c181a366db0f",
+  "message": null,
+  "user_id": 2,
+  "user_name": "gustwork",
+  "user_username": "group_2_bot_9fe83a5b6f877a8ddf6662e9b56b6590",
+  "user_email": "[REDACTED]",
+  "user_avatar": "https://www.gravatar.com/avatar/5505b9f2b8443f275b5b124e34e6abb1c9901e9835a55fc1f8afc4891c789204?s=80&d=identicon",
+  "project_id": 1,
+  "project": {
+    "id": 1,
+    "name": "api",
+    "description": null,
+    "web_url": "https://gitlab.example.com/acme/platform/api",
+    "namespace": "platform",
+    "path_with_namespace": "acme/platform/api",
+    "default_branch": "main",
+    "url": "git@gitlab.example.com:acme/platform/api.git"
+  },
+  "commits": [
+    {
+      "id": "e08f297055d0ebce701b70bfc393c181a366db0f",
+      "message": "main push",
+      "title": "main push",
+      "timestamp": "2026-12-03T18:20:31+00:00",
+      "url": "https://gitlab.example.com/acme/platform/api/-/commit/e08f297055d0ebce701b70bfc393c181a366db0f",
+      "author": {
+        "name": "gustwork"
+      },
+      "added": [
+        "x.txt"
+      ],
+      "modified": [],
+      "removed": []
+    }
+  ],
+  "total_commits_count": 1,
+  "push_options": {},
+  "repository": {
+    "name": "api",
+    "url": "git@gitlab.example.com:acme/platform/api.git",
+    "description": null
+  }
+}

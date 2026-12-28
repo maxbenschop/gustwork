@@ -1,0 +1,100 @@
+# Gustwork with published images: needs only Docker, this file and a .env next to it
+# (copy .env.example). GUSTWORK_VERSION pins a release (see docs/releases.md); the file
+# attached to each GitHub Release already pins its own version.
+#
+#   docker compose up -d
+#
+# This file is for one machine: every published port answers on 127.0.0.1 only. Set GUSTWORK_BIND in
+# .env to publish the web app, the browser terminal and SSH on another address, and put TLS in front.
+# Postgres stays on 127.0.0.1 whatever GUSTWORK_BIND says. On a server, use the installer
+# (docs/install.md): HTTPS, and nothing published but 80, 443 and SSH.
+#
+# Images come from ghcr.io unless GUSTWORK_REGISTRY names a mirror (GUSTWORK_POSTGRES_IMAGE for
+# Postgres); without internet access, start from the offline bundle (docs/air-gapped.md).
+#
+# Building from source instead: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+x-gustwork-env: &gustwork-env
+  DATABASE_URL: postgres://gustwork:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/gustwork
+
+services:
+  postgres:
+    image: ${GUSTWORK_POSTGRES_IMAGE:-postgres:17}
+    environment:
+      POSTGRES_USER: gustwork
+      # No default: Postgres takes it when the volume is first created (changing it later: docs/upgrading.md).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: gustwork
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    # After a reboot too: web and worker come back by themselves, and need it.
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gustwork"]
+      interval: 5s
+      retries: 10
+
+  # Applies database migrations, then exits. web and worker start only once it has
+  # succeeded, so `docker compose up -d` installs or upgrades in one step (docs/upgrading.md).
+  migrate:
+    image: ${GUSTWORK_REGISTRY:-ghcr.io/maxbenschop}/gustwork-worker:${GUSTWORK_VERSION:-latest}
+    command: ["gustwork-migrate"]
+    env_file: .env
+    environment: *gustwork-env
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy } }
+
+  # Pulls the default sandbox image before the worker starts, so the first run doesn't wait on it.
+  sandbox-image:
+    image: ${GUSTWORK_REGISTRY:-ghcr.io/maxbenschop}/gustwork-sandbox:${GUSTWORK_VERSION:-latest}
+    command: ["true"]
+    restart: "no"
+
+  web:
+    image: ${GUSTWORK_REGISTRY:-ghcr.io/maxbenschop}/gustwork-web:${GUSTWORK_VERSION:-latest}
+    env_file: .env
+    environment: *gustwork-env
+    ports: ["${GUSTWORK_BIND:-127.0.0.1}:3000:3000"]
+    restart: unless-stopped
+    # Readiness: database reachable and migrations current (docs/monitoring/README.md).
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    image: ${GUSTWORK_REGISTRY:-ghcr.io/maxbenschop}/gustwork-worker:${GUSTWORK_VERSION:-latest}
+    env_file: .env
+    environment:
+      <<: *gustwork-env
+      GUSTWORK_SANDBOX_IMAGE: ${GUSTWORK_SANDBOX_IMAGE:-${GUSTWORK_REGISTRY:-ghcr.io/maxbenschop}/gustwork-sandbox:${GUSTWORK_VERSION:-latest}}
+      # On stop (an upgrade, `docker compose down`) running agents get this long to finish; the rest are handed
+      # to the next start with their work saved. stop_grace_period must stay above it. A host reboot usually
+      # stops Docker sooner, so a run keeps its last periodic save (at most 5 minutes old).
+      GUSTWORK_WORKER_DRAIN_SECONDS: ${GUSTWORK_WORKER_DRAIN_SECONDS:-600}
+    stop_grace_period: 11m
+    # Browser terminal (3200) and SSH (2222) into sandboxes; see "Attaching to a sandbox" in docs/security.md.
+    ports: ["${GUSTWORK_BIND:-127.0.0.1}:3200:3200", "${GUSTWORK_BIND:-127.0.0.1}:2222:2222"]
+    # The worker starts sandbox containers on the host Docker daemon.
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    restart: unless-stopped
+    # Probes and Prometheus on 9464, inside the compose network only (not published).
+    expose: ["9464"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9464/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      sandbox-image: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:

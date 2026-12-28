@@ -1,0 +1,22 @@
+{
+  "name": "@gustwork/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:report": "tsx scripts/report.ts",
+    "fixture:publish": "tsx scripts/publish-fixture.ts",
+    "release:gate": "node ../scripts/e2e-release-gate.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.65.2",
+    "pg": "^8.16.0",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0"
+  }
+}

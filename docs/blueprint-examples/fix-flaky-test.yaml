@@ -1,0 +1,32 @@
+# Instructions: the test to fix, as your test runner selects it,
+# e.g. "src/payouts/schedule.test.ts". Swap `npx vitest run` for your test runner.
+name: fix-flaky-test
+use: implement
+owner: developer-productivity
+description: Reproduce a flaky test by running it many times, fix the cause, and prove the fix with the same loop.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  - { id: install, kind: run, cmd: "npm ci" }
+  # Deterministic reproduction: run the test 20 times and keep the failures.
+  - id: reproduce
+    kind: run
+    allowFail: true
+    cmd: "for i in $(seq 20); do npx vitest run {{instructions}} >/tmp/run.log 2>&1 || { echo \"failed on run $i\"; tail -n 60 /tmp/run.log; }; done; echo done"
+  - id: fix
+    kind: agent
+    timeoutMinutes: 45
+    prompt: |
+      The test {{instructions}} in {{repo}} is flaky. Running it 20 times gave:
+      {{reproduce}}
+      Find the root cause (shared state, timing, ordering, randomness, real
+      network or clock) and fix it. Fix the test or the code under test; never
+      add retries, longer timeouts or skips to hide it.
+  # The same loop, now without allowFail: any failure stops the run before a PR is opened.
+  - id: verify
+    kind: run
+    cmd: "for i in $(seq 20); do npx vitest run {{instructions}} || exit 1; done"
+  - { id: push, kind: push, message: "Fix flaky test {{instructions}}" }
+  - { id: pr, kind: open_pr, title: "Fix flaky test {{instructions}}", body: "Passed 20 runs in a row before this PR was opened." }
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [tests] }

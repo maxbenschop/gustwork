@@ -1,0 +1,13 @@
+# Groups merged PRs in the notes the release workflow generates (docs/releases.md).
+changelog:
+  exclude:
+    labels: ["skip changelog"]
+  categories:
+    - title: Breaking changes
+      labels: ["breaking change"]
+    - title: Features
+      labels: ["type: feature"]
+    - title: Fixes
+      labels: ["type: bug"]
+    - title: Other changes
+      labels: ["*"]

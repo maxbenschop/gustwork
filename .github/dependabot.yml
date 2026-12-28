@@ -1,0 +1,39 @@
+# Dependency updates (docs/security.md, "Supply chain and scanning").
+# Security updates open as soon as an advisory is published, when "Dependabot security updates"
+# is on in the repository's settings. Version updates come monthly (to save Actions minutes), with minor and patch releases
+# in one pull request per ecosystem so they are reviewed together.
+#
+# Both kinds open against the default branch, preview, like any other change (CONTRIBUTING.md,
+# "Branches"), and reach main with the next promotion.
+version: 2
+updates:
+  # The pnpm workspace: every package.json, one lockfile.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images of everything a release publishes.
+  - package-ecosystem: docker
+    directories:
+      - /apps/web
+      - /apps/worker
+      - /apps/console
+      - /docker/sandbox
+    schedule:
+      interval: monthly
+    groups:
+      base-images:
+        patterns: ["*"]

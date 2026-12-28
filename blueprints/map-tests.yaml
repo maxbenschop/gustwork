@@ -1,0 +1,13 @@
+name: map-tests
+use: research
+description: >
+  Started by the worker every night for repositories whose .gustwork/config.yml
+  sets tests.map. Runs that command on the base branch to record which files
+  each test touches, and stores the map for that commit. Runs before a push
+  then use it to pick the tests a change affects. No agent runs, so no model
+  calls are made.
+timeoutMinutes: 360
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone }
+  - { id: map, kind: test_map }

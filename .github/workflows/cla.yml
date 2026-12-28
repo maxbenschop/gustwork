@@ -1,0 +1,51 @@
+name: CLA
+
+# Contributor license agreement (CONTRIBUTING.md, docs/legal/cla.md). Make "CLA / check" a required
+# status check on preview, where contributions land, and on main, so an unsigned outside
+# contribution can't be merged.
+#
+# Runs on `pull_request_target`, so GitHub takes this file and the script from the base branch: a
+# pull request can't edit the check that judges it (on `pull_request` it could, because that event
+# runs the workflow file from the pull request's merge commit). That event is only safe because the
+# job never checks out or runs anything from the pull request: it reads the pull request's
+# signatures.json through the API as data, with a read-only token and no secrets.
+# Since GitHub reads this file from the default branch, the check first runs on pull requests opened
+# after it is merged.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch (the default for pull_request_target). Never check out the pull request here.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Signed by the author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # signatures.json where the pull request branched off, and at its head: the difference is
+          # what this pull request changes. Signatures added on main since then don't count as removed.
+          merge_base=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq .merge_base_commit.sha)
+          signatures() {
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$REPO/contents/.github/cla/signatures.json?ref=$1" > "$2" 2>/dev/null || rm -f "$2"
+          }
+          signatures "$merge_base" "$RUNNER_TEMP/cla-base.json"
+          signatures "$HEAD_SHA" "$RUNNER_TEMP/cla-head.json"
+          node scripts/check-cla.mjs "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/cla-base.json" "$RUNNER_TEMP/cla-head.json"

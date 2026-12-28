@@ -1,0 +1,98 @@
+name: Weekly conformance
+
+# Weekly (Monday night), to save Actions minutes. The sandbox conformance suite against the
+# providers CI cannot afford on every pull request:
+# Kubernetes (a kind cluster) and Firecracker (real microVMs; hosted Linux runners have KVM).
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # kind and kubectl are on the runner image. The cluster gets a local registry for snapshots.
+      - name: Start a kind cluster
+        run: packages/sandbox-k8s/scripts/kind-up.sh
+      - name: Sandbox conformance on Kubernetes
+        run: |
+          # Pods reach this machine, where the suite's egress proxy listens, at the kind network's gateway.
+          export GUSTWORK_K8S_PROXY_HOST="$(docker network inspect kind -f '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' | grep -v : | head -1)"
+          echo "proxy host for pods: $GUSTWORK_K8S_PROXY_HOST"
+          set -o pipefail
+          pnpm --filter @gustwork/sandbox-k8s test 2>&1 | tee conformance.log
+          if grep -q "conformance.test.ts.*skipped" conformance.log; then echo "::error::the conformance suite did not run"; exit 1; fi
+        env:
+          GUSTWORK_CONFORMANCE: kubernetes
+          GUSTWORK_K8S_SNAPSHOT_REPOSITORY: localhost:5001/gustwork/snapshots
+      - name: Pods and events, when it failed
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n gustwork-conformance get events --sort-by=.lastTimestamp | tail -50
+
+  firecracker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Firecracker and a guest kernel
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          releases=https://github.com/firecracker-microvm/firecracker/releases
+          version="$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest")")"
+          curl -fsSL "$releases/download/$version/firecracker-$version-$arch.tgz" | tar -xz
+          sudo install "release-$version-$arch/firecracker-$version-$arch" /usr/local/bin/firecracker
+          sudo install "release-$version-$arch/jailer-$version-$arch" /usr/local/bin/jailer
+          # A kernel Firecracker's own CI boots, as in its getting-started guide: the newest dated build, its 6.1 kernel.
+          s3=https://s3.amazonaws.com/spec.ccfc.min
+          prefix="$(curl -fsSL "$s3?list-type=2&prefix=firecracker-ci/&delimiter=/" | grep -oP "(?<=<Prefix>)firecracker-ci/[0-9]{8}-[^/]+/(?=</Prefix>)" | sort | tail -1)"
+          key="$(curl -fsSL "$s3?list-type=2&prefix=$prefix$arch/vmlinux-6.1." | grep -oP "(?<=<Key>)$prefix$arch/vmlinux-6\.1\.[0-9]{1,3}(?=</Key>)" | sort -V | tail -1)"
+          echo "firecracker $version, kernel $key"
+          sudo curl -fsSL -o /opt/vmlinux "$s3/$key"
+          firecracker --version
+      - run: docker pull -q node:26-bookworm-slim
+      - name: Sandbox conformance on Firecracker
+        # Every setting by name: the runner's sudo ignores -E, and without GUSTWORK_CONFORMANCE the suite skips itself.
+        run: |
+          set -o pipefail
+          sudo env "PATH=$PATH" GUSTWORK_CONFORMANCE="$GUSTWORK_CONFORMANCE" GUSTWORK_FIRECRACKER_KERNEL="$GUSTWORK_FIRECRACKER_KERNEL" GUSTWORK_FIRECRACKER_DATA_DIR="$GUSTWORK_FIRECRACKER_DATA_DIR" \
+            pnpm --filter @gustwork/sandbox-firecracker test 2>&1 | tee conformance.log
+          if grep -q "conformance.test.ts.*skipped" conformance.log; then echo "::error::the conformance suite did not run"; exit 1; fi
+        env:
+          GUSTWORK_CONFORMANCE: firecracker
+          GUSTWORK_FIRECRACKER_KERNEL: /opt/vmlinux
+          GUSTWORK_FIRECRACKER_DATA_DIR: /var/lib/gustwork/firecracker-conformance
+      - name: Sandbox conformance on Firecracker, with the jailer
+        # What hosted Gustwork runs: every VMM in a chroot, as its own unprivileged user. Its own data directory.
+        run: |
+          set -o pipefail
+          sudo env "PATH=$PATH" GUSTWORK_CONFORMANCE="$GUSTWORK_CONFORMANCE" GUSTWORK_FIRECRACKER_KERNEL="$GUSTWORK_FIRECRACKER_KERNEL" GUSTWORK_FIRECRACKER_DATA_DIR="$GUSTWORK_FIRECRACKER_DATA_DIR" GUSTWORK_FIRECRACKER_JAILER="$GUSTWORK_FIRECRACKER_JAILER" \
+            pnpm --filter @gustwork/sandbox-firecracker test 2>&1 | tee conformance-jailer.log
+          if grep -q "conformance.test.ts.*skipped" conformance-jailer.log; then echo "::error::the conformance suite did not run"; exit 1; fi
+        env:
+          GUSTWORK_CONFORMANCE: firecracker
+          GUSTWORK_FIRECRACKER_KERNEL: /opt/vmlinux
+          # Short: a jailed microVM's API socket is this plus about 60 characters, and a Unix socket path holds 107.
+          GUSTWORK_FIRECRACKER_DATA_DIR: /var/lib/gustwork/fc-jailer
+          GUSTWORK_FIRECRACKER_JAILER: /usr/local/bin/jailer
+      - name: Console logs, when it failed
+        if: failure()
+        run: sudo sh -c 'tail -n 60 /var/lib/gustwork/firecracker-conformance/vms/*/console.log /var/lib/gustwork/fc-jailer/vms/*/console.log' || true

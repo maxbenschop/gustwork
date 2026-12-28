@@ -1,0 +1,34 @@
+{
+  "object_kind": "push",
+  "event_name": "push",
+  "before": "c096dbf384357ca2b0390925bcf7ed0f05f7e19e",
+  "after": "0000000000000000000000000000000000000000",
+  "ref": "refs/heads/gustwork/t2",
+  "ref_protected": false,
+  "checkout_sha": null,
+  "message": null,
+  "user_id": 1,
+  "user_name": "Administrator",
+  "user_username": "root",
+  "user_email": "[REDACTED]",
+  "user_avatar": "https://www.gravatar.com/avatar/262ba5f42b895d9ee8a177e5a141e8d26572871b6c1d7b08f5dcfacf2ebb25c6?s=80&d=identicon",
+  "project_id": 1,
+  "project": {
+    "id": 1,
+    "name": "api",
+    "description": null,
+    "web_url": "https://gitlab.example.com/acme/platform/api",
+    "namespace": "platform",
+    "path_with_namespace": "acme/platform/api",
+    "default_branch": "main",
+    "url": "git@gitlab.example.com:acme/platform/api.git"
+  },
+  "commits": [],
+  "total_commits_count": 0,
+  "push_options": {},
+  "repository": {
+    "name": "api",
+    "url": "git@gitlab.example.com:acme/platform/api.git",
+    "description": null
+  }
+}

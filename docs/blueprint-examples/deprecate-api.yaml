@@ -1,0 +1,26 @@
+# Instructions: the API to deprecate and its replacement,
+# e.g. "Payments.legacyCharge(), replaced by Payments.charge()".
+name: deprecate-api
+use: implement
+owner: api-platform
+description: Mark an internal API deprecated and move every caller in the repository to its replacement.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  - id: migrate-callers
+    kind: agent
+    timeoutMinutes: 60
+    prompt: |
+      Deprecate an API in {{repo}}: {{instructions}}.
+      1. Mark the old API deprecated the way this codebase does it (a @deprecated
+         doc comment, a runtime warning, or both), naming the replacement.
+      2. Find every caller of the old API and move it to the replacement.
+         Keep behaviour the same; where it can't be, stop and ask in
+         .gustwork/question.md instead of guessing.
+      3. Do not remove the old API: other repositories may still call it.
+      Run the tests for every file you change.
+  - { id: lint, kind: run, cmd: "npm run lint --if-present -- --fix", allowFail: true }
+  - { id: push, kind: push, message: "Deprecate {{instructions}}" }
+  - { id: pr, kind: open_pr, title: "Deprecate {{instructions}}" }
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [api-design, correctness] }

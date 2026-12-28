@@ -1,0 +1,45 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`egress presets > lists exactly these hosts 1`] = `
+{
+  "containers": [
+    "registry-1.docker.io",
+    "auth.docker.io",
+    "production.cloudflare.docker.com",
+    "ghcr.io",
+    "pkg-containers.githubusercontent.com",
+  ],
+  "debian-ubuntu": [
+    "deb.debian.org",
+    "security.debian.org",
+    "archive.ubuntu.com",
+    "security.ubuntu.com",
+    "ports.ubuntu.com",
+  ],
+  "github-downloads": [
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "raw.githubusercontent.com",
+  ],
+  "node-native": [
+    "nodejs.org",
+  ],
+  "playwright": [
+    "cdn.playwright.dev",
+    "playwright.download.prss.microsoft.com",
+    "playwright.azureedge.net",
+    "playwright-akamai.azureedge.net",
+    "playwright-verizon.azureedge.net",
+  ],
+  "prisma": [
+    "binaries.prisma.sh",
+  ],
+  "rust": [
+    "sh.rustup.rs",
+    "static.rust-lang.org",
+  ],
+}
+`;

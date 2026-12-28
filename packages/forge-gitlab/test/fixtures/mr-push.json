@@ -1,0 +1,109 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {
+    "id": 2,
+    "name": "gustwork",
+    "username": "group_2_bot_9fe83a5b6f877a8ddf6662e9b56b6590"
+  },
+  "project": {
+    "id": 1,
+    "name": "api",
+    "description": null,
+    "web_url": "https://gitlab.example.com/acme/platform/api",
+    "namespace": "platform",
+    "path_with_namespace": "acme/platform/api",
+    "default_branch": "main",
+    "url": "git@gitlab.example.com:acme/platform/api.git"
+  },
+  "object_attributes": {
+    "assignee_id": null,
+    "author_id": 2,
+    "created_at": "2026-12-03T18:20:35.247Z",
+    "description": null,
+    "draft": true,
+    "head_pipeline_id": null,
+    "id": 2,
+    "iid": 2,
+    "last_edited_at": null,
+    "last_edited_by_id": null,
+    "merge_commit_sha": null,
+    "merge_error": null,
+    "merge_params": {
+      "force_remove_source_branch": true
+    },
+    "merge_status": "unchecked",
+    "merge_user_id": null,
+    "merge_when_pipeline_succeeds": false,
+    "milestone_id": null,
+    "source_branch": "gustwork/t2",
+    "source_project_id": 1,
+    "squash_commit_sha": null,
+    "state_id": 1,
+    "target_branch": "main",
+    "target_project_id": 1,
+    "time_estimate": 0,
+    "title": "Draft: Second",
+    "updated_at": "2026-12-03T18:20:35.504Z",
+    "updated_by_id": null,
+    "prepared_at": "2026-12-03T18:20:35.500Z",
+    "assignee_ids": [],
+    "blocking_discussions_resolved": true,
+    "detailed_merge_status": "unchecked",
+    "file_count": 2,
+    "first_contribution": true,
+    "human_time_change": null,
+    "human_time_estimate": null,
+    "human_total_time_spent": null,
+    "labels": [],
+    "last_commit": {
+      "id": "c096dbf384357ca2b0390925bcf7ed0f05f7e19e",
+      "message": "w2",
+      "title": "w2",
+      "timestamp": "2026-12-03T18:20:36+00:00",
+      "url": "https://gitlab.example.com/acme/platform/api/-/commit/c096dbf384357ca2b0390925bcf7ed0f05f7e19e",
+      "author": {
+        "name": "gustwork"
+      }
+    },
+    "merged_at": null,
+    "reviewer_ids": [],
+    "source": {
+      "id": 1,
+      "name": "api",
+      "description": null,
+      "web_url": "https://gitlab.example.com/acme/platform/api",
+      "namespace": "platform",
+      "path_with_namespace": "acme/platform/api",
+      "default_branch": "main",
+      "url": "git@gitlab.example.com:acme/platform/api.git"
+    },
+    "state": "opened",
+    "system": false,
+    "target": {
+      "id": 1,
+      "name": "api",
+      "description": null,
+      "web_url": "https://gitlab.example.com/acme/platform/api",
+      "namespace": "platform",
+      "path_with_namespace": "acme/platform/api",
+      "default_branch": "main",
+      "url": "git@gitlab.example.com:acme/platform/api.git"
+    },
+    "target_branch_protected": true,
+    "time_change": 0,
+    "total_time_spent": 0,
+    "url": "https://gitlab.example.com/acme/platform/api/-/merge_requests/2",
+    "work_in_progress": true,
+    "action": "update",
+    "actioned_at": "2026-12-03T18:20:37.480Z",
+    "oldrev": "0e1c9c2824ef530e678e170ece1087542f11b9c3"
+  },
+  "labels": [],
+  "changes": {},
+  "repository": {
+    "name": "api",
+    "url": "git@gitlab.example.com:acme/platform/api.git",
+    "description": null
+  }
+}

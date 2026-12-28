@@ -1,0 +1,24 @@
+# Instructions: the package and version, e.g. "react@19" or "lodash@latest".
+name: upgrade-dependency
+use: implement
+owner: platform
+description: Bump one npm dependency and fix what the upgrade breaks.
+steps:
+  - { id: sandbox, kind: provision }
+  - { id: checkout, kind: clone, createBranch: true }
+  # Deterministic: the bump itself never needs a model. Values are shell-quoted for you.
+  - { id: bump, kind: run, cmd: "npm install {{instructions}}" }
+  - id: fix
+    kind: agent
+    timeoutMinutes: 45
+    prompt: |
+      The dependency {{instructions}} was just upgraded in {{repo}} on branch {{branch}}.
+      Build the project and run its tests. Fix every compile error, type error and
+      test failure the upgrade caused, following the package's migration guide.
+      Change nothing unrelated to the upgrade. If a fix needs a decision from a
+      person, write the question to .gustwork/question.md and stop.
+  - { id: lint, kind: run, cmd: "npm run lint --if-present -- --fix", allowFail: true }
+  - { id: push, kind: push, message: "Upgrade {{instructions}}" }
+  - { id: pr, kind: open_pr, title: "Upgrade {{instructions}}", body: "Upgraded with Gustwork's upgrade-dependency blueprint." }
+  - { id: ci, kind: ci_loop, maxRounds: 2 }
+  - { id: review, kind: review, reviewers: [correctness, tests] }

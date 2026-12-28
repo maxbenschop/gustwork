@@ -1,0 +1,54 @@
+# Layered over the offline bundle's docker-compose.yml by scripts/offline-e2e.sh.
+# Puts the whole install on a network with no route out, adds stand-ins for the services an
+# air-gapped install has inside its network, and a container to drive the test from.
+networks:
+  default:
+    internal: true
+
+services:
+  # Nothing is published to the host: an internal network has no route in either.
+  postgres:
+    ports: !reset []
+  web:
+    ports: !reset []
+    depends_on:
+      stubs: { condition: service_healthy }
+  worker:
+    ports: !reset []
+    depends_on:
+      stubs: { condition: service_healthy }
+
+  # A GitHub Enterprise Server and a model server (scripts/offline-e2e/stubs.mjs), in the
+  # sandbox image because it has git and node.
+  stubs:
+    image: ${GUSTWORK_REGISTRY:?}/gustwork-sandbox:${GUSTWORK_VERSION:?}
+    command: ["node", "/stub/stubs.mjs"]
+    environment:
+      STUB_APP_ID: ${GITHUB_APP_ID:?}
+      STUB_APP_PUBLIC_KEY_FILE: /stub/app.pub
+      STUB_MODEL_KEY: ${STUB_MODEL_KEY:?}
+    volumes:
+      - ${GUSTWORK_E2E_SOURCE:?}/scripts/offline-e2e/stubs.mjs:/stub/stubs.mjs:ro
+      - ${GUSTWORK_E2E_APP_PUBLIC_KEY:?}:/stub/app.pub:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/_health"]
+      interval: 2s
+      retries: 30
+
+  # The driver (apps/worker/scripts/offline-e2e.ts), run with `docker compose run driver <phase>`.
+  # The worker image has everything it imports; the script itself comes from this checkout, so a
+  # bundle of published images is driven by the test that is checked out.
+  driver:
+    profiles: [driver]
+    image: ${GUSTWORK_REGISTRY:?}/gustwork-worker:${GUSTWORK_VERSION:?}
+    working_dir: /app/apps/worker
+    entrypoint: ["node", "--import", "tsx", "scripts/offline-e2e.ts"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://gustwork:${POSTGRES_PASSWORD:?}@postgres:5432/gustwork
+      GUSTWORK_SANDBOX_IMAGE: ${GUSTWORK_REGISTRY:?}/gustwork-sandbox:${GUSTWORK_VERSION:?}
+      GUSTWORK_E2E_TOKEN: ${GUSTWORK_E2E_TOKEN:?}
+      STUB_MODEL_KEY: ${STUB_MODEL_KEY:?}
+    volumes:
+      - ${GUSTWORK_E2E_SOURCE:?}/apps/worker/scripts/offline-e2e.ts:/app/apps/worker/scripts/offline-e2e.ts:ro
+    restart: "no"

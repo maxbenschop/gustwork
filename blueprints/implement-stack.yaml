@@ -1,0 +1,17 @@
+name: implement-stack
+use: implement
+description: >
+  Implement an approved plan as a stack of pull requests, one per step in the
+  plan's PR stack. Each PR gets its own branch on top of the previous one, its
+  own CI loop and its own review. The run stops at the first PR that needs you.
+steps:
+  - { id: sandbox, kind: provision }
+  # No createBranch: each PR gets its own branch, `<branch>/pr-<n>`, which git cannot create
+  # next to a branch named `<branch>`.
+  - { id: checkout, kind: clone }
+  - id: stack
+    kind: stack
+    maxRounds: 2
+    reviewers: [correctness, tests, security]
+    # Read-only search across repositories; the agent still edits only its clone.
+    tools: [code_search]

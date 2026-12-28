@@ -1,0 +1,44 @@
+name: Bug
+description: Something does not work as documented.
+labels: ["type: bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where the bug shows up, if you know.
+      options:
+        - UI
+        - API
+        - Worker
+        - Sandbox
+        - CLI
+        - Integrations (GitHub, Slack, issue trackers)
+        - Docs
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For UI bugs, say what the design guide (docs/design/README.md) says should happen, if it covers it.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (UI bugs)
+      description: Drag images in. Say whether it was light or dark mode, the window width, and the browser.
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Gustwork version or commit

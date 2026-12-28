@@ -1,0 +1,18 @@
+# Development override: build every image from this checkout instead of pulling releases.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  migrate:
+    image: gustwork-worker:local
+    build: { context: ., dockerfile: apps/worker/Dockerfile }
+  sandbox-image:
+    image: gustwork-sandbox:local
+    build: { context: docker/sandbox }
+  web:
+    image: gustwork-web:local
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+  worker:
+    image: gustwork-worker:local
+    build: { context: ., dockerfile: apps/worker/Dockerfile }
+    environment:
+      GUSTWORK_SANDBOX_IMAGE: ${GUSTWORK_SANDBOX_IMAGE:-gustwork-sandbox:local}
