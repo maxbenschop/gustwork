@@ -72,11 +72,11 @@ describe("commitSettings", () => {
     expect(emitted).toEqual([expect.objectContaining({ type: "log", step: "setup", message: expect.stringContaining("403") })]);
   });
 
-  it("the person who handed off as co-author when the workspace asks for it", async () => {
+  it("no co-author for someone who hasn't linked their GitHub account: their own email stays out of the history", async () => {
     const [u] = await system.insert(users).values({ organizationId: orgId, name: "Ada", email: "ada@acme.test" }).returning();
-    await system.update(workspaces).set({ commitCoAuthor: true }).where(eq(workspaces.id, wsId));
-    const s = await commitSettings(db, await ws(), u!.id, {}, emit, "http://x");
-    expect(s.coAuthors).toEqual([{ name: "Ada", email: "ada@acme.test" }]);
+    await system.update(workspaces).set({ commitCoAuthor: true, commitAuthorName: null, commitAuthorEmail: null }).where(eq(workspaces.id, wsId));
+    const s = await commitSettings(db, await ws(), u!.id, { commitAuthor: async () => ({ name: "acme[bot]", email: "1+acme[bot]@users.noreply.github.com" }) }, emit, "http://x");
+    expect(s.coAuthors).toEqual([]);
   });
 
   it("a co-author with a linked GitHub account by GitHub's no-reply address, so their own stays private", async () => {
@@ -86,7 +86,16 @@ describe("commitSettings", () => {
     const on = async (email: string) => (await commitSettings(db, await ws(), u!.id, bot(email), emit, "http://x")).coAuthors;
     expect(await on("1+acme[bot]@users.noreply.github.com")).toEqual([{ name: "Ben", email: "42+ben@users.noreply.github.com" }]);
     expect(await on("1+acme[bot]@noreply.github.acme.test")).toEqual([{ name: "Ben", email: "42+ben@noreply.github.acme.test" }]);
-    expect(await on("bot@gitlab.acme.test")).toEqual([{ name: "Ben", email: "ben@acme.test" }]);
+    expect(await on("bot@acme.test")).toEqual([]);
+    // Also when the workspace's commits have an author of their own.
+    await system.update(workspaces).set({ commitAuthorName: "Bot", commitAuthorEmail: "bot@acme.test" }).where(eq(workspaces.id, wsId));
+    expect(await on("1+acme[bot]@users.noreply.github.com")).toEqual([{ name: "Ben", email: "42+ben@users.noreply.github.com" }]);
+  });
+
+  it("a co-author by email on hosts where nobody can link an account", async () => {
+    const [u] = await system.insert(users).values({ organizationId: orgId, name: "Cem", email: "cem@acme.test" }).returning();
+    await system.update(workspaces).set({ commitCoAuthor: true, commitAuthorName: null, commitAuthorEmail: null }).where(eq(workspaces.id, wsId));
+    expect((await commitSettings(db, await ws(), u!.id, { kind: "gitlab" }, emit, "http://x")).coAuthors).toEqual([{ name: "Cem", email: "cem@acme.test" }]);
   });
 });
 

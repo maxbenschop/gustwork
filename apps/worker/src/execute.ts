@@ -117,21 +117,28 @@ export async function reviewedSince(db: Db, run: Pick<Run, "workspaceId" | "inpu
  * The workspace's commit settings (docs/commit-identity.md): its own author, else the code host's
  * bot account, else `gustwork[bot]`; the person who handed the work off as co-author when that is on.
  */
-export async function commitSettings(db: Db, ws: Workspace, createdBy: string | null, forge: Pick<Forge, "commitAuthor">, emit: Emit, baseUrl: string): Promise<CommitSettings> {
+export async function commitSettings(db: Db, ws: Workspace, createdBy: string | null, forge: Partial<Pick<Forge, "commitAuthor" | "kind">>, emit: Emit, baseUrl: string): Promise<CommitSettings> {
   const own = ws.commitAuthorName && ws.commitAuthorEmail ? { name: ws.commitAuthorName, email: ws.commitAuthorEmail } : undefined;
-  const host = own
-    ? undefined
-    : await forge.commitAuthor?.(ws.repo).catch(async (err: unknown) => {
-        await emit({ type: "log", step: "setup", message: `Could not look up the code host's bot account for commits, so they come from ${LEGACY_IDENTITY.name}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
-        return undefined;
-      });
   const [by] = ws.commitCoAuthor && createdBy ? await db.select({ name: users.name, email: users.email, githubLogin: users.githubLogin, githubUserId: users.githubUserId }).from(users).where(eq(users.id, createdBy)) : [];
-  // GitHub's no-reply address credits the same account and keeps their real one out of the history, which is
-  // public in a public repository. The App's own address says which GitHub this is (github.com, or a company's).
+  const github = (forge.kind ?? "github") === "github";
+  const linked = github && by?.githubLogin && by.githubUserId ? { name: by.name, account: `${by.githubUserId}+${by.githubLogin}` } : undefined;
+  // With an author of the workspace's own, the bot account is only asked for the no-reply address below.
+  const host =
+    own && !linked
+      ? undefined
+      : await forge.commitAuthor?.(ws.repo).catch(async (err: unknown) => {
+          const effect = own ? "commits name no co-author" : `they come from ${LEGACY_IDENTITY.name}`;
+          await emit({ type: "log", step: "setup", message: `Could not look up the code host's bot account for commits, so ${effect}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
+          return undefined;
+        });
+  // On GitHub only ever the no-reply address, so only for a linked account: someone's own email would stay in the
+  // history for good, and is public in a public repository. The App's own address says which GitHub this is
+  // (github.com, or a company's). The other hosts have no accounts to link, and match a co-author by email.
   const noReply = /^\d+\+.+@((?:users\.)?noreply\..+)$/.exec(host?.email ?? "")?.[1];
+  const coAuthor = !github ? by && { name: by.name, email: by.email } : linked && noReply ? { name: linked.name, email: `${linked.account}@${noReply}` } : undefined;
   return {
     identity: own ?? host ?? LEGACY_IDENTITY,
-    coAuthors: by ? [{ name: by.name, email: noReply && by.githubLogin && by.githubUserId ? `${by.githubUserId}+${by.githubLogin}@${noReply}` : by.email }] : [],
+    coAuthors: coAuthor ? [coAuthor] : [],
     signOff: ws.commitSignOff,
     settingsUrl: `${baseUrl}/w/${ws.id}?tab=settings#ws-commits`,
   };
