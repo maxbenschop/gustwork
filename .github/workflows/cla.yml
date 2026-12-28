@@ -1,6 +1,6 @@
 name: CLA
 
-# Contributor license agreement (CONTRIBUTING.md, docs/legal/cla.md). Make "CLA / check" a required
+# Contributor license agreement (CONTRIBUTING.md, docs/legal/cla.md). "CLA" is a required
 # status check on preview, where contributions land, and on main, so an unsigned outside
 # contribution can't be merged.
 #
@@ -11,6 +11,10 @@ name: CLA
 # signatures.json through the API as data, with a read-only token and no secrets.
 # Since GitHub reads this file from the default branch, the check first runs on pull requests opened
 # after it is merged.
+#
+# GitHub blocks `pull_request_target` on public repositories unless a policy allows it. Ours is under
+# Settings > Actions > Policies and names this file only. A fork needs its own, or this workflow ends
+# as "Startup failure".
 
 on:
   pull_request_target:
@@ -22,6 +26,7 @@ permissions:
 
 jobs:
   check:
+    name: CLA # required by the branch rules, so its name must differ from every other job's
     runs-on: ubuntu-latest
     steps:
       # The base branch (the default for pull_request_target). Never check out the pull request here.

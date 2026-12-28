@@ -35,7 +35,8 @@ entry. It runs on `pull_request_target`, so GitHub takes the workflow and the
 script from the base branch and a pull request can't edit the check that
 judges it. It never checks out or runs the pull request's code: it reads the
 pull request's `signatures.json` through the API as data, with a read-only
-token. Because GitHub reads the workflow from `main`, the check first runs on
+token. GitHub blocks that event on public repositories by default; a policy
+under Settings > Actions > Policies allows it for this one file. Because GitHub reads the workflow from `main`, the check first runs on
 pull requests opened after it is merged. Only the pull request's author is
 checked, not the author of each commit or `Co-authored-by` trailer: whoever
 opens the pull request answers for everything in it, and maintainers don't
