@@ -837,12 +837,15 @@ export async function cancelRunFor(actor: CurrentUser, runId: string, via: Via =
   await enforce(actor, checkCancelRun(actor, { createdBy: run.createdBy, creatorTeams }), "cancel_runs", via);
   const updated = await withAudit(
     actor,
-    (tx) =>
-      tx
+    async (tx) => {
+      const updated = await tx
         .update(runs)
         .set({ status: "cancelled", finishedAt: new Date() })
         .where(and(eq(runs.id, runId), inArray(runs.status, ["queued", "running", "taken_over"])))
-        .returning({ id: runs.id }),
+        .returning({ id: runs.id });
+      if (updated.length && run.sessionId) await tx.insert(messages).values({ sessionId: run.sessionId, role: "assistant", kind: "event", content: `${actor.name} cancelled the ${blueprintLabel(run.blueprint).toLowerCase()} run.`, runId, authorId: actor.id });
+      return updated;
+    },
     (updated) =>
       updated.length
         ? {
@@ -855,7 +858,10 @@ export async function cancelRunFor(actor: CurrentUser, runId: string, via: Via =
     via,
   );
   // A cancelled turn frees the agent for whatever was waiting behind it.
-  if (run.sessionId) await startNextTurn(run.sessionId);
+  if (run.sessionId) {
+    await startNextTurn(run.sessionId);
+    await notifySession(db, run.sessionId);
+  }
   return { cancelled: updated.length > 0, workspaceId: run.workspaceId, sessionId: run.sessionId };
 }
 

@@ -50,6 +50,25 @@ const finding = (o: Record<string, unknown> = {}) => ({ file: "src/pay.ts", line
 const result = (reviewer: string, findings: Record<string, unknown>[], summary = "Looked at it.") => parseReviewerOutput(reviewer, json({ summary, findings }));
 
 describe("parseReviewerOutput", () => {
+  it("reads an answer whose strings hold quotes and line breaks the model didn't escape", () => {
+    const r = parseReviewerOutput(
+      "bugs",
+      '```json\n{\n  "summary": "Adds "percent", which rounds wrong.",\n  "findings": [\n    { "file": "src/a.ts", "line": 3, "severity": "should_fix", "title": "Returns "0%" for 1", "explanation": "The docs say "half up", so\nthis is wrong: `f("a", "b")`.", "suggestion": "return "100%";" },\n    { "file": "src/b.ts", "line": 9, "severity": "nit", "title": "Typo", "explanation": "Escaped \\"fine\\" already." }\n  ]\n}\n```',
+    );
+    expect(r.unparsed).toBeUndefined();
+    expect(r.summary).toBe('Adds "percent", which rounds wrong.');
+    expect(r.findings).toEqual([
+      expect.objectContaining({ file: "src/a.ts", line: 3, title: 'Returns "0%" for 1', explanation: 'The docs say "half up", so\nthis is wrong: `f("a", "b")`.', suggestion: 'return "100%";' }),
+      expect.objectContaining({ file: "src/b.ts", line: 9, explanation: 'Escaped "fine" already.' }),
+    ]);
+  });
+
+  it("quotes an answer it can't repair with certainty: JSON inside a string could be cut off", () => {
+    const r = parseReviewerOutput("bugs", '{ "summary": "x", "findings": [{ "file": "a.json", "line": 1, "severity": "nit", "title": "t", "suggestion": "{"a": "b", "c": 1}" }] }');
+    expect(r.findings).toEqual([]);
+    expect(r.unparsed).toContain("isn't in the format");
+  });
+
   it("reads findings from a fenced JSON block and normalizes severities", () => {
     const r = parseReviewerOutput(
       "security",

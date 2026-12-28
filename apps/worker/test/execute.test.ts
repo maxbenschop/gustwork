@@ -78,6 +78,16 @@ describe("commitSettings", () => {
     const s = await commitSettings(db, await ws(), u!.id, {}, emit, "http://x");
     expect(s.coAuthors).toEqual([{ name: "Ada", email: "ada@acme.test" }]);
   });
+
+  it("a co-author with a linked GitHub account by GitHub's no-reply address, so their own stays private", async () => {
+    const [u] = await system.insert(users).values({ organizationId: orgId, name: "Ben", email: "ben@acme.test", githubLogin: "ben", githubUserId: 42 }).returning();
+    await system.update(workspaces).set({ commitCoAuthor: true, commitAuthorName: null, commitAuthorEmail: null }).where(eq(workspaces.id, wsId));
+    const bot = (email: string) => ({ commitAuthor: async () => ({ name: "acme[bot]", email }) });
+    const on = async (email: string) => (await commitSettings(db, await ws(), u!.id, bot(email), emit, "http://x")).coAuthors;
+    expect(await on("1+acme[bot]@users.noreply.github.com")).toEqual([{ name: "Ben", email: "42+ben@users.noreply.github.com" }]);
+    expect(await on("1+acme[bot]@noreply.github.acme.test")).toEqual([{ name: "Ben", email: "42+ben@noreply.github.acme.test" }]);
+    expect(await on("bot@gitlab.acme.test")).toEqual([{ name: "Ben", email: "ben@acme.test" }]);
+  });
 });
 
 describe("executor", () => {

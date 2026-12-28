@@ -511,8 +511,14 @@ describe("gustwork doctor", () => {
     const c = await one("webhooks", healthy({ fetch: down }));
     expect(c).toMatchObject({ status: "fail", detail: "Can't reach https://gustwork.example.com: fetch failed: ENOTFOUND" });
     expect(c.fix).toContain("gustwork.example.com");
-    expect((await one("webhooks", healthy({ webhookSecret: async () => false }))).status).toBe("warn");
+    expect((await one("webhooks", healthy({ webhookSecret: async () => false }, { GUSTWORK_GITHUB_POLL_MINUTES: "off" }))).status).toBe("warn");
     expect((await one("webhooks", healthy())).detail).toContain("https://gustwork.example.com/api/webhooks/github");
+  });
+
+  it("says GitHub is asked for events when the App from setup has no webhook, unless that is turned off", async () => {
+    const app = { webhookSecret: async () => false, github: async () => ({ kind: "app" as const, source: "database" as const, api: "https://api.github.com", jwt: () => "jwt" }) };
+    expect(await one("webhooks", healthy(app))).toMatchObject({ status: "ok", detail: expect.stringContaining("asks GitHub for new events every few minutes") });
+    expect((await one("webhooks", healthy(app, { GUSTWORK_GITHUB_POLL_MINUTES: "off" }))).status).toBe("warn");
   });
 
   // Behind NAT, or with a name only other machines know, everybody but the server can open it (gustwork#420).
@@ -530,7 +536,7 @@ describe("gustwork doctor", () => {
     expect(c.fix).toMatch(/^If people can open it, nothing is wrong: .+ If they can't, check that DNS for gustwork\.example\.com points at this server/);
     expect(asked).toEqual(["https://gustwork.example.com"]);
     // What has to be done comes first.
-    expect((await here("ETIMEDOUT", { webhookSecret: async () => false })).detail).toBe("https://gustwork.example.com answers when this server asks itself, but no webhook secret is set, so GitHub events are refused.");
+    expect((await here("ETIMEDOUT", { webhookSecret: async () => false }, { GUSTWORK_GITHUB_POLL_MINUTES: "off" })).detail).toBe("https://gustwork.example.com answers when this server asks itself, but no webhook secret is set, so GitHub events are refused.");
     expect((await here("ETIMEDOUT", { answersHere: async () => false })).status).toBe("fail");
     expect((await here("ETIMEDOUT", { answersHere: async () => Promise.reject(new Error("no caddy")) })).status).toBe("fail");
 
@@ -587,7 +593,7 @@ describe("gustwork doctor", () => {
     expect(fine.detail).toContain("GitHub delivers to https://gustwork.example.com/api/webhooks/github");
     expect(fine.detail).toContain("GitLab delivers to https://gustwork.example.com/api/webhooks/gitlab");
     // One host: the single secret decides, as before.
-    expect((await one("webhooks", healthy({ webhookSecrets: async () => [{ kind: "gitlab", ok: true }], webhookSecret: async () => false }))).status).toBe("warn");
+    expect((await one("webhooks", healthy({ webhookSecrets: async () => [{ kind: "gitlab", ok: true }], webhookSecret: async () => false }, { GUSTWORK_GITHUB_POLL_MINUTES: "off" }))).status).toBe("warn");
   });
 
   it("warns below 10 GB of free disk", async () => {

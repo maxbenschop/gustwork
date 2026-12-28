@@ -22,7 +22,7 @@ vi.mock("./db", async () => {
 });
 vi.mock("./queue", () => ({ enqueueRun: async (id: string) => void state.enqueued.push(id) }));
 vi.mock("./redaction", () => ({ redaction: async () => ({ text: (s: string) => s, json: <T,>(v: T) => v }) }));
-vi.mock("./approvals", () => ({ approvalState: async () => ({ status: { met: true } }), ruleInputs: async () => ({ rule: { required: state.required } }) }));
+vi.mock("./approvals", () => ({ approvalState: async () => ({ status: state.required ? { met: false, title: "Needs 1 approval", detail: "Ana Lima can approve it." } : { met: true } }), ruleInputs: async () => ({ rule: { required: state.required } }) }));
 vi.mock("./branches", () => ({ runBranch: async (_ws: unknown, title: string, o: { issue?: string }) => ({ branch: `gustwork/${o.issue}-${title.toLowerCase().replace(/\W+/g, "-")}`, branchPrefix: "gustwork/" }) }));
 vi.mock("./policy", () => ({ budgetState: async () => [], enabledProviders: async () => [], teamAccess: async () => [] }));
 vi.mock("@gustwork/core", async (orig) => ({ ...(await orig<typeof import("@gustwork/core")>()), autoReviewTarget: () => ({ providerId: state.provider, model: "m" }) }));
@@ -116,14 +116,14 @@ describe("/gustwork fix on an issue", { timeout: 60_000 }, () => {
       const [p] = await db.insert(plans).values({ sessionId, title: "Fix the typo" }).returning();
       await db.insert(planVersions).values({ planId: p!.id, version: 1, content: "# Fix the typo" });
       const before = await counts();
-      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already has a plan") });
+      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already has a plan"), reply: expect.stringContaining("already has a plan") });
       await nothingStarted(before);
     });
 
     it.each(["queued", "running", "taken_over"] as const)("while a run is %s", async (status) => {
       await earlierRun(status);
       const before = await counts();
-      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already working on this issue") });
+      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already working on this issue"), reply: expect.stringContaining("already working on this issue") });
       await nothingStarted(before);
     });
 
@@ -140,7 +140,7 @@ describe("/gustwork fix on an issue", { timeout: 60_000 }, () => {
       await setRun(runId, "needs_human");
       await db.insert(messages).values({ sessionId: (await session()).id, role: "assistant", kind: "question", content: "Which error message?", runId });
       const before = await counts();
-      expect(await startFromIssue(trigger({ instructions: "the refund one" }))).toEqual({ ignored: expect.stringContaining("asked a question") });
+      expect(await startFromIssue(trigger({ instructions: "the refund one" }))).toEqual({ ignored: expect.stringContaining("asked a question"), reply: expect.stringContaining("asked a question") });
       await nothingStarted(before);
     });
 
@@ -155,7 +155,7 @@ describe("/gustwork fix on an issue", { timeout: 60_000 }, () => {
       const { sessionId } = await earlierRun("succeeded");
       await db.insert(messages).values({ sessionId, role: "user", content: "An answer on its way", status: "queued", meta: {} });
       const before = await counts();
-      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already waiting") });
+      expect(await startFromIssue(trigger())).toEqual({ ignored: expect.stringContaining("already waiting"), reply: expect.stringContaining("already waiting") });
       expect(await allRuns()).toHaveLength(before.runs);
       expect(await db.select().from(messages)).toHaveLength(before.messages);
     });
@@ -208,12 +208,25 @@ describe("/gustwork implement on an issue", { timeout: 60_000 }, () => {
     expect(await startFromIssue(trigger({ command: "implement" }))).toMatchObject({ started: "implement" });
     const second = (await handedOff()).find((r) => r.id !== first!.id)!;
     expect(second).toMatchObject({ status: "queued", branch: `${first!.branch}-abc123`, branchPrefix: "gustwork/" });
-    expect(await startFromIssue(trigger({ command: "implement" }))).toEqual({ ignored: "version 1 of the plan is already handed off" });
+    expect(await startFromIssue(trigger({ command: "implement" }))).toEqual({ ignored: "version 1 of the plan is already handed off", reply: "Gustwork didn't start an agent. Version 1 of the plan is already handed off." });
+  });
+
+  it("says on the issue that the plan still needs approval, without naming who can give it", async () => {
+    await planned(0);
+    state.required = 1;
+    const r = await startFromIssue(trigger({ command: "implement" }));
+    expect(r).toEqual({ ignored: expect.stringContaining("Ana Lima"), reply: "Gustwork didn't start an agent. Version 1 of the plan still needs approval in Gustwork before it can be handed off." });
+    expect(await handedOff()).toEqual([]);
+  });
+
+  it("says on the issue that there is no plan yet", async () => {
+    const r = await startFromIssue(trigger({ command: "implement" }));
+    expect(r).toEqual({ ignored: expect.stringContaining("no plan for this issue yet"), reply: expect.stringContaining("comment `/gustwork plan` first") });
   });
 
   it("refuses a plan with steps in another repository: one run would implement them here (gustwork#213)", async () => {
     await plannedWith("# Add a field\n\n## PR stack\n\n### PR 1 — Serve the field\n- a\n\n### PR 2 — Read the field\n- Repository: acme/client\n");
-    expect(await startFromIssue(trigger({ command: "implement" }))).toEqual({ ignored: "version 1 of the plan has steps in acme/client: hand it off from the session in Gustwork, which starts a run in each repository" });
+    expect(await startFromIssue(trigger({ command: "implement" }))).toEqual({ ignored: "version 1 of the plan has steps in acme/client: hand it off from the session in Gustwork, which starts a run in each repository", reply: "Gustwork didn't start an agent. Version 1 of the plan has steps in more than one repository. Hand it off from its session in Gustwork." });
     expect(await handedOff()).toEqual([]);
     expect(state.enqueued).toEqual([]);
   });

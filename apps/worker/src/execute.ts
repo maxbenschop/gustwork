@@ -125,10 +125,13 @@ export async function commitSettings(db: Db, ws: Workspace, createdBy: string | 
         await emit({ type: "log", step: "setup", message: `Could not look up the code host's bot account for commits, so they come from ${LEGACY_IDENTITY.name}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
         return undefined;
       });
-  const [by] = ws.commitCoAuthor && createdBy ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, createdBy)) : [];
+  const [by] = ws.commitCoAuthor && createdBy ? await db.select({ name: users.name, email: users.email, githubLogin: users.githubLogin, githubUserId: users.githubUserId }).from(users).where(eq(users.id, createdBy)) : [];
+  // GitHub's no-reply address credits the same account and keeps their real one out of the history, which is
+  // public in a public repository. The App's own address says which GitHub this is (github.com, or a company's).
+  const noReply = /^\d+\+.+@((?:users\.)?noreply\..+)$/.exec(host?.email ?? "")?.[1];
   return {
     identity: own ?? host ?? LEGACY_IDENTITY,
-    coAuthors: by ? [by] : [],
+    coAuthors: by ? [{ name: by.name, email: noReply && by.githubLogin && by.githubUserId ? `${by.githubUserId}+${by.githubLogin}@${noReply}` : by.email }] : [],
     signOff: ws.commitSignOff,
     settingsUrl: `${baseUrl}/w/${ws.id}?tab=settings#ws-commits`,
   };

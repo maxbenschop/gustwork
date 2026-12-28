@@ -558,13 +558,17 @@ async function deliveries(ctx: DoctorContext, url: string, reached: string): Pro
     }
     return ok(`${reached}; ${hosts.map((h) => `${WEBHOOK_HOST[webhookHost(h.kind)].name} delivers to ${trim(url)}/api/webhooks/${webhookHost(h.kind)}`).join(", ")}.`);
   }
-  const kind = (await ctx.github().catch(() => null))?.kind;
+  const access = await ctx.github().catch(() => null);
+  const kind = access?.kind;
   const gitlab = kind === "gitlab";
   const bitbucket = kind === "bitbucket" || kind === "bitbucket-dc";
   if (!(await ctx.webhookSecret())) {
     if (gitlab) return warn(`${reached}, but no webhook secret is set, so GitLab events are refused.`, "Connect GitLab under Admin → Setup (it adds the webhook to each workspace's project), or set GITLAB_WEBHOOK_SECRET to the secret token of your webhooks.");
     if (bitbucket) return warn(`${reached}, but no webhook secret is set, so Bitbucket events are refused.`, "Connect Bitbucket under Admin → Setup (it adds the webhook to each workspace's repository), or set BITBUCKET_WEBHOOK_SECRET to the secret of your webhooks.");
     if (kind === "azure-devops") return warn(`${reached}, but no webhook secret is set, so Azure DevOps service hooks are refused.`, "Connect Azure DevOps under Admin → Setup (it adds service hooks to each workspace's project), or set AZURE_DEVOPS_WEBHOOK_SECRET to the password of your service hooks.");
+    // An App connected at setup works without a webhook: the web app asks GitHub for its events (apps/web/lib/github-poll.ts).
+    const polls = access?.kind === "app" && access.source === "database" && !/^\s*(off|0)\s*$/i.test(ctx.env.GUSTWORK_GITHUB_POLL_MINUTES ?? "");
+    if (polls) return ok(`${reached}. Gustwork asks GitHub for new events every few minutes, because the GitHub App has no webhook.`);
     return warn(`${reached}, but no webhook secret is set, so GitHub events are refused.`, "Connect GitHub under Admin → Setup (it sets up the webhook), or set GITHUB_WEBHOOK_SECRET to your App's webhook secret.");
   }
   if (gitlab) return ok(`${reached}; GitLab delivers webhooks to ${trim(url)}/api/webhooks/gitlab.`);

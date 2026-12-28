@@ -323,7 +323,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           </table>
         </div>
         <p className="table-foot">
-          Accounts are matched on the identity provider&apos;s subject ID (OIDC) or NameID (SAML). On someone&apos;s first SSO sign-in, Gustwork links the account with the same verified email. Owners can always get a sign-in link on the server with <code>pnpm gustwork auth link</code>, even where SSO is required.
+          Accounts are matched on the identity provider&apos;s subject ID (OIDC) or NameID (SAML). On someone&apos;s first SSO sign-in, Gustwork links the account with the same verified email. Owners can always get a sign-in link on the server with <code>gustwork auth link</code>, even where SSO is required.
         </p>
       </section>
 

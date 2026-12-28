@@ -37,7 +37,7 @@ test("Started from a GitHub issue", async ({ page, scenario }) => {
 
   await scenario.step("The plan is in Gustwork", async () => {
     await page.goto(`/w/${session.workspaceId}/s/${session.id}`);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(`#${issue.number}`);
+    await expect(page.locator("h1.crumb-current")).toContainText(`#${issue.number}`);
     await expectPlanVersion(page, 1);
     await expect(page.locator(".plan-doc")).toContainText(/repeat/);
   });

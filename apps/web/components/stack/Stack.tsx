@@ -440,6 +440,7 @@ export async function StackCard({ items, runId, continuedIn, notice, change, hos
               ) : (
                 item.title
               )}
+              {item.prNumber && <span className="faint"> {t.sigil}{item.prNumber}</span>}
               {item.detail && <span className="stack-sub"> {item.detail}</span>}
               {conflicts(item) && !continuedIn && <span className="stack-sub"> Conflicts with its base</span>}
             </span>

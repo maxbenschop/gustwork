@@ -28,7 +28,7 @@ export default async function EmailLinkPage({ searchParams }: { searchParams: Pr
       ) : (
         <>
           <p className="form-error" role="alert">
-            This link has expired.
+            This link has expired, or was already used.
           </p>
           <a href="/sign-in" className="btn btn-primary btn-md">
             Email me a new link

@@ -168,7 +168,7 @@ export function testSignInProblem(provider: { name: string; issuer: string }, cl
 
 function describeFailure(name: string, e: unknown): OidcError {
   if (e instanceof oidc.AuthorizationResponseError) {
-    const detail = e.error_description || e.error;
+    const detail = (e.error_description || e.error).replace(/\.\s*$/, "");
     if (e.error === "access_denied") return new OidcError("provider", `${name} didn't sign you in: ${detail}. If Gustwork isn't assigned to you in ${name}, ask your IT admin.`);
     return new OidcError("provider", `${name} didn't sign you in: ${detail}.`);
   }
@@ -180,7 +180,7 @@ function describeFailure(name: string, e: unknown): OidcError {
   if (replayed || code === "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED" || code === "OAUTH_JWT_CLAIM_COMPARISON_FAILED") {
     return new OidcError("state", `The sign-in from ${name} didn't match the one Gustwork started. Try again from the sign-in page.`);
   }
-  if (e instanceof oidc.ResponseBodyError) return new OidcError("config", `${name} refused Gustwork's request: ${e.error_description || e.error}. Check the client ID and secret.`);
+  if (e instanceof oidc.ResponseBodyError) return new OidcError("config", `${name} refused Gustwork's request: ${(e.error_description || e.error).replace(/\.\s*$/, "")}. Check the client ID and secret.`);
   return new OidcError("provider", `${name} didn't sign you in: ${e instanceof Error ? e.message : String(e)}.`);
 }
 

@@ -625,7 +625,6 @@ html[data-resizing] :is(iframe, .pane) { pointer-events: none; }
 /* Activity trail */
 .trail { display: grid; gap: 10px; }
 .trail-text { color: var(--text-2); }
-.trail-text strong:first-child { display: block; color: var(--text); margin-bottom: 2px; }
 .trail-tools summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: var(--text-3); font-weight: 500; padding: 2px 0; }
 .trail-tools summary::-webkit-details-marker { display: none; }
 .trail-tools summary:hover { color: var(--text); }

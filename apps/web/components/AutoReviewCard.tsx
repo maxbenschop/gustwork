@@ -16,7 +16,7 @@ export async function AutoReviewSettings({
   ws: typeof workspaces.$inferSelect;
   models: ModelOption[];
   blocked: string | null;
-  /** Whether this install can receive its code host's webhooks at all. */
+  /** Whether this install hears about pull requests at all: by its code host's webhooks, or by asking GitHub every few minutes. */
   connected: boolean;
 }) {
   const readOnly = Boolean(blocked);
