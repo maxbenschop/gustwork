@@ -211,5 +211,5 @@ RPO is how much work you can lose; RTO is how long until Gustwork is back.
 
 Whatever the tier, a restore only works with `GUSTWORK_SECRET_KEY`. Test one:
 restore last night's backup into a throwaway install and open the home page.
-CI does exactly this before every change reaches `main` (the `backup-restore` job in
+CI does exactly this on every pull request (the `backup-restore` job in
 `.github/workflows/ci.yml`).

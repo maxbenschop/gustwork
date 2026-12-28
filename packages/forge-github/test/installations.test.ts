@@ -5,7 +5,7 @@
 import { RepoUnreachable } from "@gustwork/core";
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { GitHubApp, githubAccountAdmin, installedRepositories, parseInstallationEvent, webhookInstallationId, withGitHubUser } from "../src/index";
+import { GitHubApp, GitHubKeptOutError, githubAccountAdmin, installedRepositories, parseInstallationEvent, webhookInstallationId, withGitHubUser } from "../src/index";
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status });
@@ -124,6 +124,19 @@ describe("githubAccountAdmin", () => {
     expect(await githubAccountAdmin({ fetch: forbidden.f }, "t", user, org, async () => ({ role: "admin", state: "active" }))).toBe(true);
     expect(await githubAccountAdmin({ fetch: forbidden.f }, "t", user, org, async () => ({ role: "member", state: "active" }))).toBe(false);
     expect(await githubAccountAdmin({ fetch: membership(404, {}).f }, "t", user, org, async () => ({ role: "admin", state: "active" }))).toBe(false);
+  });
+});
+
+describe("githubAccountAdmin behind an IP allow list", () => {
+  it("says that Gustwork was turned away, not that the person is no admin", async () => {
+    const message = "Although you appear to have the correct authorization credentials, the `x-corp` organization has an IP allow list enabled, and your IP address is not permitted to access this resource.";
+    const f = (async () => json(403, { message })) as unknown as typeof fetch;
+    const ask = (fallback?: Parameters<typeof githubAccountAdmin>[4]) => githubAccountAdmin({ fetch: f }, "t", { id: 10, login: "ada" }, { id: 900, login: "x-corp", type: "Organization" }, fallback);
+    await expect(ask()).rejects.toThrow(/has an IP allow list, and Gustwork's address isn't on it/);
+    await expect(ask(async () => null)).rejects.toThrow(GitHubKeptOutError);
+    // Read another way, the answer counts as before.
+    expect(await ask(async () => ({ role: "admin", state: "active" }))).toBe(true);
+    expect(await ask(async () => ({ role: "member", state: "active" }))).toBe(false);
   });
 });
 

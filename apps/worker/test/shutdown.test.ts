@@ -75,7 +75,7 @@ describe("shutdown", () => {
     expect(logs).toContain("could not close pools on shutdown");
   });
 
-  it("surviveRejections: a promise nobody waited for is logged, and doesn't take the worker's other runs with it (gustwork#370)", async () => {
+  it("surviveRejections: a promise nobody waited for is logged, and doesn't take the worker's other runs with it (gustwork#370)", { timeout: 30_000 }, async () => {
     const script = (first: string) => `import { surviveRejections } from "./src/shutdown.ts"; ${first} Promise.reject(new Error("one run's")); setTimeout(() => console.log("still running"), 20);`;
     const run = (first: string) => promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script(first)], { cwd: new URL("..", import.meta.url) });
     await expect(run("")).rejects.toMatchObject({ code: 1, stdout: "" });

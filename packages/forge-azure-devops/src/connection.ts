@@ -117,7 +117,7 @@ export async function checkAzureDevOps(client: AzureDevOpsClient): Promise<Azure
   try {
     repositories = (await client.list<unknown>("", `/${encodeURIComponent(client.organization)}/_apis/git/repositories`, 1)).length;
   } catch (err) {
-    throw new Error(`Signed in to Azure DevOps as ${me.name || me.id}, but couldn't list the organization's repositories: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}. A personal access token needs the Code (read & write) scope.`);
+    throw new Error(`Signed in to Azure DevOps as ${me.name || me.id}, but couldn't list the organization's repositories: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}. A personal access token needs the Code (read, write & manage) scope.`);
   }
   return { username: me.name || me.id, repositories };
 }

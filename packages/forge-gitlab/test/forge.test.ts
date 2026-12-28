@@ -120,6 +120,26 @@ describe("CI status", () => {
     expect(status.failures).toContain("- e2e: canceled");
   });
 
+  it("reports the failed jobs of the child pipeline a job started, which has no log of its own", async () => {
+    const f = statuses([{ id: 21, name: "services", status: "failed", pipeline_id: 20 }], {
+      [`GET ${P}/jobs/21/trace`]: "",
+      [`GET ${P}/pipelines/20/bridges?per_page=100`]: [{ id: 21, downstream_pipeline: { id: 30, project_id: 1 } }],
+      "GET /projects/1/pipelines/30/jobs?scope[]=failed&per_page=100": [{ id: 31, name: "unit" }, { id: 32, name: "audit", allow_failure: true }],
+      "GET /projects/1/jobs/31/trace": "expected 2 to be 3\n",
+    });
+    const status = await f.ciStatus({ repo: "acme/platform/api", ref: "abc" });
+    expect(status.failures).toContain("- services: failed");
+    expect(status.failures).toContain("In the pipeline it started, unit failed:\nexpected 2 to be 3");
+    expect(status.failures).not.toContain("audit");
+    expect(status.cancelled).toBeUndefined();
+  });
+
+  it("says when every job that failed was cancelled", async () => {
+    const at = { repo: "acme/platform/api", ref: "abc" };
+    expect((await statuses([{ id: 1, name: "unit", status: "canceled" }, { id: 2, name: "lint", status: "success" }]).ciStatus(at)).cancelled).toBe(true);
+    expect((await statuses([{ id: 1, name: "unit", status: "canceled" }, { id: 2, name: "lint", status: "failed" }]).ciStatus(at)).cancelled).toBeUndefined();
+  });
+
   describe("a commit nothing reported on (gustwork#461)", () => {
     const at = { repo: "acme/platform/api", ref: "abc" };
     const MADE = `GET ${P}/pipelines?sha=abc&per_page=1`;

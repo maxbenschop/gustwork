@@ -8,7 +8,7 @@ import { approvalState, ruleInputs } from "./approvals";
 import { runBranch } from "./branches";
 import { db } from "./db";
 import { issueStarter } from "./issue-starters";
-import { activeHandOff, holdBranch, lastAttempt } from "./last-attempt";
+import { activeHandOff, carryStack, holdBranch, lastAttempt } from "./last-attempt";
 import { actingScope, budgetState, enabledProviders, teamAccess } from "./policy";
 import { enqueueRun } from "./queue";
 
@@ -397,6 +397,7 @@ async function implement(t: IssueTrigger, ws: Workspace, model: Target, by: By, 
         createdBy: by?.id ?? null,
       })
       .returning();
+    await carryStack(tx, run!.id, left?.stack ?? []);
     await tx.update(plans).set({ status: "handed_off" }).where(eq(plans.id, plan.id));
     await tx.insert(messages).values({
       sessionId: session.id,

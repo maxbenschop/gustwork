@@ -1,4 +1,4 @@
-import { ipAllowListRefusal, judgeCi, PullRequestExists, READ_FILES_LIMITS, reviewerNames, type ReviewersRequested, RepoUnreachable, retryingFetch, type RetryOptions, type CiStatus, type CommitChecks, type Forge, type ForgeInsights, type GitRemote, type IssueRef, type IssueTracker, type JudgedCheck, type PullRequestSnapshot, type PullRequestStatus, type RepoFile, type ReviewEvent, type ReviewLineComment, type ReviewThread } from "@gustwork/core";
+import { cutText, ipAllowListRefusal, judgeCi, PullRequestExists, READ_FILES_LIMITS, reviewerNames, type ReviewersRequested, RepoUnreachable, retryingFetch, type RetryOptions, type CiStatus, type CommitChecks, type Forge, type ForgeInsights, type GitRemote, type IssueRef, type IssueTracker, type JudgedCheck, type PullRequestSnapshot, type PullRequestStatus, type RepoFile, type ReviewEvent, type ReviewLineComment, type ReviewThread } from "@gustwork/core";
 import type { GitHubAuth } from "./auth";
 
 export * from "./auth";
@@ -58,7 +58,7 @@ export class GitHubForge implements Forge, IssueTracker, ForgeInsights {
     let pr: { number: number; html_url: string };
     try {
       pr = (await this.call(input.repo, "POST", `/repos/${input.repo}/pulls`, {
-        title: input.title.slice(0, 250) || "Gustwork change",
+        title: cutText(input.title, 250) || "Gustwork change",
         ...forkHead(input.repo, input.head, input.headRepo),
         base: input.base,
         body: input.body,
@@ -843,9 +843,10 @@ function pickWorkflowRuns(body: unknown): WorkflowRun[] | undefined {
 const isGoing = (r: { status: string | null }) => r.status !== "completed" && r.status !== "waiting";
 
 /** GitHub lets a skipped or neutral check run pass, though it tested nothing. */
-function stateOf(r: CheckRun): Pick<JudgedCheck, "state" | "skipped"> {
+function stateOf(r: CheckRun): Pick<JudgedCheck, "state" | "skipped" | "cancelled"> {
   if (r.status !== "completed") return { state: "pending" };
   if (r.conclusion === "skipped" || r.conclusion === "neutral") return { state: "passed", skipped: true };
+  if (r.conclusion === "cancelled") return { state: "failed", cancelled: true };
   return { state: r.conclusion === "success" ? "passed" : "failed" };
 }
 

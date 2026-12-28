@@ -716,6 +716,9 @@ The rules are the same everywhere (`judgeCi` in `packages/core/src/ci.ts`):
   waited that long for a required check), then moves on with the change marked not checked by
   CI, rather than waiting out the CI timeout. A repository with no CI config still moves on
   after 3 minutes.
+- A workflow that only adds a label or posts a comment is a check like any other. In a repository whose
+  tests don't run on a pull request, it can then be the only one, and CI counts as passed. Put its
+  name on the ignore list.
 - Nothing is cached: branch rules are read on every poll, so a rule changed while CI runs takes
   effect at once. A passing error reading them (a rate limit, a bad gateway) fails that poll,
   which is tried again, rather than flipping the verdict.
@@ -760,7 +763,8 @@ CI can end without having tested a commit. The run then goes on and says "Not ch
   moves on after 3 minutes, or after 10 when the base branch requires a check, and then also says
   that the pull request can't merge without it. A workflow that did start is waited for up to the CI
   timeout, however long it queues for a runner. GitHub can only speak for its own CI: when the
-  repository has another system's config too (CircleCI, a Jenkinsfile), the run waits as before.
+  repository has another system's config too (CircleCI, a Jenkinsfile), the run gives that system
+  20 minutes to report anything. When it doesn't, it is most likely not connected, and the run moves on.
   GitLab works the same way: when the `rules` in `.gitlab-ci.yml` leave a merge request out, as those
   that only run for `main` do with the later ones of a stack, or a commit says `[skip ci]`, GitLab has
   no pipeline to show, and the run moves on after 3 minutes.
@@ -781,6 +785,8 @@ GitHub's workflow runs also say which of a commit's check runs still stand:
 - When an event started a workflow more than once for a commit (another label, a new title), each of
   its jobs counts once: as it is in the newest run that didn't skip it. Jobs that were cancelled
   because a newer run took over (`cancel-in-progress`) are not failures.
+- When someone pushes to the branch and CI stops working on the commit before it, the run takes in the
+  new commit and waits for CI on that one.
 - A workflow that is unfinished while none of its listed jobs is (between two jobs, or held back by
   `concurrency`) is waited for under the workflow's own name. That name can go on the ignore list.
 

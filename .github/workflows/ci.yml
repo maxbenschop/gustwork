@@ -1,13 +1,13 @@
 name: CI
 
-# GitHub Actions minutes are limited, so CI runs once per change, on its pull request, and only what
-# that change needs:
-#   - a pull request into preview runs `check` (install, typecheck, the test suite and the static
-#     checks). Draft pull requests wait until they are marked ready.
-#   - a promotion (preview into main) or a hotfix/ pull request into main also runs the heavy jobs:
-#     backup and restore, sandbox conformance, deploy config, the images and the offline bundle.
-# A newer push to the same pull request cancels the run in progress. Nothing runs again after a merge.
-# Run it by hand on any branch from the Actions tab (Run workflow) to get the full set.
+# CI runs once per change, on its pull request, in full:
+#   - `check`: install, typecheck, the test suite and the static checks. A pull request can't merge without it.
+#   - the heavy jobs: backup and restore, sandbox conformance, deploy config, the images and the offline bundle.
+# Draft pull requests wait until they are marked ready. A newer push to the same pull request cancels the run
+# in progress. Nothing runs again after a merge. Run it by hand on any branch from the Actions tab (Run workflow).
+#
+# Minutes are free in a public repository. In a private copy they are not: there, add
+# `github.base_ref == 'main'` to the heavy jobs' conditions.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -76,7 +76,7 @@ jobs:
   # Backs up the seeded demo database, restores it into an empty install and checks the
   # result works (docs/backup-and-restore.md).
   backup-restore:
-    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -145,7 +145,7 @@ jobs:
   # daemon, and against the Firecracker guest agent running in a container. Kubernetes and real
   # microVMs run weekly: .github/workflows/nightly.yml.
   sandbox-conformance:
-    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -168,7 +168,7 @@ jobs:
   # What the release workflow ships: the chart renders with the published images, docker compose
   # resolves, and the versions in package.json and Chart.yaml agree (docs/releases.md).
   deploy-config:
-    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -254,9 +254,10 @@ jobs:
           if grep -q 'published: "\(3000\|3200\|5432\)"' <<<"$out"; then echo "the server layer publishes an internal port"; exit 1; fi
           dash -n deploy/install.sh
 
-  # Builds each published image (amd64, not pushed) so a broken Dockerfile shows up before a release tag.
+  # Builds each published image (amd64, not pushed) so a broken Dockerfile shows up before a release tag, and runs
+  # the agent CLIs in the sandbox image the way Gustwork does: its code can break that as well as its Dockerfile.
   images:
-    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -274,15 +275,29 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
           push: false
+          load: ${{ matrix.name == 'gustwork-sandbox' }}
+          tags: ci/${{ matrix.name }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.name }}
           # main and preview keep the cache warm; pull requests can only read it.
           cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.name) || '' }}
+      - if: matrix.name == 'gustwork-sandbox'
+        uses: pnpm/action-setup@v6
+      - if: matrix.name == 'gustwork-sandbox'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Run both agent CLIs against a stand-in model
+        if: matrix.name == 'gustwork-sandbox'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm gustwork check agents --image ci/gustwork-sandbox:${{ github.sha }}
 
   # Gustwork makes no runtime calls to the internet when no external integration is configured
   # (docs/air-gapped.md): installs the offline bundle on a Docker network with no route out and
   # drives one full run against a local GitHub Enterprise Server stand-in and a local model server.
   offline:
-    if: github.event_name == 'workflow_dispatch' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

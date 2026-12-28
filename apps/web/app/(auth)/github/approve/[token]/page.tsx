@@ -9,6 +9,7 @@ const DONE: Record<string, [string, string]> = {
   already: ["Already connected", "This installation was already connected to this Gustwork organization."],
   taken: ["Connected elsewhere", "This installation is connected to another Gustwork organization. Its owner there can let go of it, or you can uninstall the App on GitHub."],
   not_admin: ["Only an owner can approve", "GitHub says your account isn't an owner of the account the App is installed on, so nothing was connected. This link has been used; ask for a new one."],
+  kept_out: ["GitHub turned Gustwork away", "The organization has an IP allow list, and Gustwork's address isn't on it, so nothing was connected. An owner adds the address on GitHub, under Settings → Authentication security → IP allow list. This link has been used; ask for a new one."],
   unknown: ["Nothing to approve", "GitHub no longer reports this installation, so nothing was connected."],
   bad_state: ["This link doesn't work", "It was already used, has expired, or belongs to another Gustwork organization. Ask for a new one."],
   error: ["That didn't work", "GitHub didn't confirm your account. Ask for a new link and try again."],

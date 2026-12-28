@@ -9,6 +9,8 @@
  * is the caller's job (it must be single-use and bound to the organization and the signed-in user).
  */
 
+import { ipAllowListRefusal } from "@gustwork/core";
+
 export interface GitHubOAuthApp {
   clientId: string;
   clientSecret: string;
@@ -27,6 +29,9 @@ export interface GitHubUser {
 
 /** Why GitHub didn't prove an identity, in words for the person. */
 export class GitHubIdentityError extends Error {}
+
+/** The organization's IP allow list keeps Gustwork out, so GitHub won't say whether the person administers it. */
+export class GitHubKeptOutError extends GitHubIdentityError {}
 
 const strip = (u: string) => u.replace(/\/+$/, "");
 
@@ -106,7 +111,9 @@ export interface InstallationAccount {
  * account, or an organization where GitHub says, for `GET /user/memberships/orgs/{org}` asked with
  * their own user token, `role: admin` and `state: active`. Being a member, an outside
  * collaborator, the admin of one repository, or the person who installed the App is not enough.
- * Anything GitHub doesn't answer plainly is `false`: fail closed.
+ * Anything GitHub doesn't answer plainly is `false`: fail closed. The one exception is an
+ * organization whose IP allow list keeps Gustwork out: that throws a GitHubKeptOutError which says
+ * so, because "not an admin" would send the person looking in the wrong place.
  *
  * `fallback`, when given, is asked only when the user token can't read the membership (403): it
  * should ask `GET /orgs/{org}/memberships/{username}` with an installation token, which needs the
@@ -133,8 +140,11 @@ export async function githubAccountAdmin(
     // The organization must be the installation's own, not one that took over its old login.
     if (body?.organization?.id !== undefined && body.organization.id !== account.id) return false;
     m = body;
-  } else if (res.status === 403 && fallback) {
-    m = await fallback(account.login, user.login).catch(() => null);
+  } else if (res.status === 403) {
+    // Turned away by the organization's IP allow list: that says nothing about the person.
+    const keptOut = ipAllowListRefusal(await res.text().catch(() => ""));
+    m = fallback ? await fallback(account.login, user.login).catch(() => null) : null;
+    if (!m && keptOut) throw new GitHubKeptOutError(keptOut);
   }
   return m?.role === "admin" && m?.state === "active";
 }

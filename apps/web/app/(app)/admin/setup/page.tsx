@@ -706,7 +706,7 @@ async function AzureDevOpsStep({ another = false }: { another?: boolean }) {
           <input type="radio" name="auth" value="pat" />
           <span>
             <strong>A personal access token</strong>
-            <span className="hint">For Azure DevOps Server, or when neither of the above is possible. Scopes: Code (read &amp; write), Code (status), Build (read), Work Items (read &amp; write).</span>
+            <span className="hint">For Azure DevOps Server, or when neither of the above is possible. Scopes: Code (read, write &amp; manage), Build (read), Work Items (read &amp; write), Identity (read), Project and Team (read).</span>
             <input name="token" type="password" className="input code" placeholder="Personal access token" aria-label="Personal access token" autoComplete="off" style={{ marginTop: 6, maxWidth: 420 }} />
             <span className="hint" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               <span aria-hidden>Token expires on</span>

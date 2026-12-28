@@ -97,14 +97,18 @@ jobs:
   # one image stops the whole release, so tags (latest included) never point at a half release.
   scan:
     needs: version
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
     strategy:
       fail-fast: false # report every image's scan, not only the first failure
       matrix:
+        name: [gustwork-web, gustwork-worker, gustwork-console, gustwork-sandbox]
+        arch: [amd64, arm64]
         include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
           - { name: gustwork-web, context: ., dockerfile: apps/web/Dockerfile }
           - { name: gustwork-worker, context: ., dockerfile: apps/worker/Dockerfile }
           - { name: gustwork-console, context: ., dockerfile: apps/console/Dockerfile }
@@ -112,16 +116,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      - name: Build for scanning (amd64)
+      - name: Build for scanning
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: scan/${{ matrix.name }}:${{ needs.version.outputs.version }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          # A cache per architecture; amd64's is the one CI reads too.
+          cache-from: type=gha,scope=${{ matrix.name }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
+          cache-to: type=gha,scope=${{ matrix.name }}${{ matrix.arch == 'arm64' && '-arm64' || '' }},mode=max
       - name: Trivy scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -197,8 +202,8 @@ jobs:
           # SBOM (BuildKit's Syft scanner) and SLSA provenance, stored with the image as attestations.
           sbom: true
           provenance: mode=max
-          # The layers the scan built (amd64): what was scanned is what is pushed.
-          cache-from: type=gha,scope=${{ matrix.name }}
+          # The layers the scan built: what was scanned is what is pushed.
+          cache-from: type=gha,scope=${{ matrix.name }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
       - id: digest
         run: echo "${{ matrix.name }}-${{ matrix.arch }}=${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
 

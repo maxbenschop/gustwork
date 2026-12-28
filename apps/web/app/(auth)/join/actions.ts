@@ -127,9 +127,13 @@ export async function requestToJoin(token: string, fd: FormData) {
     // A team that follows an identity provider's groups isn't joined through the link (docs/sign-in.md).
     const team = picked && !(await mappedTeamIds(db, org.id)).has(picked.id) ? picked : undefined;
     const [existing] = await db.select().from(users).where(and(eq(users.organizationId, org.id), eq(users.email, email)));
-    if (existing?.status === "active") redirect(`${joinPath(token)}?done=already`);
+    const joins = org.inviteDomains.includes(emailDomain(email));
+    // The answer is the one a new address gets, or anyone with the link could find out who is a member.
+    // The address's own inbox is told: a member gets a sign-in link there, as someone who just joined does.
+    const signInSent = async () => redirect(`${joinPath(token)}?done=${(await emailSignInLink(org.id, email)) ? "joined_check_email" : "joined"}`);
+    if (existing?.status === "active") return joins ? signInSent() : redirect(`${joinPath(token)}?done=requested`);
 
-    if (!existing && org.inviteDomains.includes(emailDomain(email))) {
+    if (!existing && joins) {
       const seats = await seatProblem(db);
       if (seats) throw new Error(`${seats} Ask an admin of ${org.name}.`);
       const u = await db.transaction(async (tx) => {
@@ -139,8 +143,8 @@ export async function requestToJoin(token: string, fd: FormData) {
         await audit(u, { action: "member.joined", target: { type: "person", id: u.id, name: u.name }, data: { email, role: "Member", via: "link" } }, tx);
         return u;
       });
-      if (!u) redirect(`${joinPath(token)}?done=already`);
-      redirect(`${joinPath(token)}?done=${(await emailSignInLink(org.id, email)) ? "joined_check_email" : "joined"}`);
+      // `u` is null when the same address joined at the same moment: it is a member now either way.
+      return signInSent();
     }
 
     const [pending] = await db

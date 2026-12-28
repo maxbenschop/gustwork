@@ -1,4 +1,5 @@
 import {
+  cutText,
   judgeCi,
   PullRequestExists,
   reviewerNames,
@@ -148,7 +149,7 @@ export class BitbucketCloudForge implements Forge, IssueTracker, ForgeInsights {
   async openPullRequest(input: { repo: string; head: string; base: string; title: string; body: string; draft?: boolean; labels?: string[]; reviewers?: string[] }) {
     const problems: string[] = [];
     const body = {
-      title: input.title.slice(0, 255) || "Gustwork change",
+      title: cutText(input.title, 255) || "Gustwork change",
       description: input.body,
       source: { branch: { name: input.head } },
       destination: { branch: { name: input.base } },

@@ -8,7 +8,7 @@ import {
   type GitHubAccount,
   type InstallationForClaim,
 } from "@gustwork/db";
-import { githubAccountAdmin, githubUserInstallations, withGitHubUser, type GitHubOAuthApp, type GitHubUser } from "@gustwork/forge-github";
+import { githubAccountAdmin, GitHubKeptOutError, githubUserInstallations, withGitHubUser, type GitHubOAuthApp, type GitHubUser } from "@gustwork/forge-github";
 
 /**
  * Hosted: claiming an installation of the one public GitHub App for an organization (HALL-50,
@@ -109,11 +109,19 @@ const FIND_MAX = 50;
 async function findClaimable(deps: ClaimDeps, github: GitHubUser, token: string): Promise<Claimable[]> {
   const reachable = await githubUserInstallations(deps.oauth, token, FIND_MAX);
   const out: Claimable[] = [];
+  let keptOut: GitHubKeptOutError | undefined;
   for (const r of reachable) {
     const inst = await installationForClaim(deps.db, r.id);
     if (!inst || inst.holder !== "unclaimed" || inst.suspended || inst.account.id !== r.account.id) continue;
-    if (await githubAccountAdmin(deps.oauth, token, github, inst.account, deps.membershipFallback?.(r.id))) out.push({ installationId: r.id, account: inst.account });
+    // One organization that keeps Gustwork out by its IP allow list doesn't hide the others.
+    const admin = await githubAccountAdmin(deps.oauth, token, github, inst.account, deps.membershipFallback?.(r.id)).catch((err: unknown) => {
+      if (!(err instanceof GitHubKeptOutError)) throw err;
+      keptOut = err;
+      return false;
+    });
+    if (admin) out.push({ installationId: r.id, account: inst.account });
   }
+  if (!out.length && keptOut) throw keptOut;
   return out;
 }
 

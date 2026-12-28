@@ -53,7 +53,7 @@ import { db } from "./db";
 import { assertBaseBranch } from "./base-branch";
 import { assertConnected, hostTerms, onHostOf } from "./code-host";
 import { blueprintLabel, HARNESS_LABEL, isLive } from "./labels";
-import { activeHandOff, holdBranch, lastAttempt } from "./last-attempt";
+import { activeHandOff, carryStack, holdBranch, lastAttempt } from "./last-attempt";
 import { runTarget } from "./policy";
 import { enqueueRun } from "./queue";
 
@@ -491,6 +491,7 @@ export async function continueStack(
       createdBy: actor.id,
     })
     .returning();
+  await carryStack(tx, run!.id, stack);
   if (prev.sessionId && o.note) {
     await tx.insert(messages).values({ sessionId: prev.sessionId, role: "assistant", kind: "event", content: o.note, runId: run!.id, authorId: actor.id });
   }
@@ -702,6 +703,7 @@ export async function handOffFor(actor: CurrentUser, planVersionId: string, inpu
           createdBy: actor.id,
         })
         .returning();
+      await carryStack(tx, run!.id, left?.stack ?? []);
       await tx.update(plans).set({ status: "handed_off" }).where(eq(plans.id, plan.id));
       if (bypassed) {
         await audit(
