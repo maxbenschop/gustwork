@@ -49,7 +49,7 @@ Every release has an offline bundle per architecture attached to its
 [GitHub Release](https://github.com/maxbenschop/gustwork/releases):
 `gustwork-offline-<version>-linux-amd64.tar.gz` and `-linux-arm64.tar.gz`,
 each with a `.sha256` and a `.cosign.bundle` (the signature). Verify it on the
-connected machine, before it crosses:
+connected machine, with cosign 3 or newer, before it crosses:
 
 ```sh
 sha256sum -c gustwork-offline-X.Y.Z-linux-amd64.tar.gz.sha256

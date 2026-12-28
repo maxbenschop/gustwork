@@ -111,8 +111,10 @@ released, `1.4.x` stops getting updates.
 ## Verifying a release
 
 Every image and the chart are signed with [cosign](https://docs.sigstore.dev)
-keyless signing by the release workflow; no keys to distribute. Check that an
-image was built by this repository's release workflow from a version tag:
+keyless signing by the release workflow; no keys to distribute. Use cosign 3
+or newer: older versions look for signatures in another place and report
+`no signatures found`. Check that an image was built by this repository's
+release workflow from a version tag:
 
 ```sh
 cosign verify ghcr.io/maxbenschop/gustwork-web:X.Y.Z \
