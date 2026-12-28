@@ -45,6 +45,6 @@ test("Plan handed off as a stack of pull requests", async ({ page, reviewerPage,
 
   await scenario.step("The session shows the stack and where each pull request stands", async () => {
     await page.reload();
-    for (const pr of prs) await expect(page.getByRole("main")).toContainText(new RegExp(`#${pr.number}\\b`));
+    for (const pr of prs) await expect(page.getByRole("main")).toContainText(new RegExp(`#${pr.number}(?!\\d)`));
   });
 });
