@@ -80,7 +80,13 @@ docker pull --platform "$platform" "$caddy"
 
 echo "==> Saving the images"
 list=("$web" "$worker" "$sandbox" "$postgres" "$caddy")
-docker save -o "$dir/images.tar" "${list[@]}"
+# The platform has to be named: without it Docker saves this machine's own, which is not there when the bundle is
+# for the other one. Docker before 28.0 has no such option, and keeps only the platform that was pulled.
+if docker save --help | grep -q -- --platform; then
+  docker save --platform "$platform" -o "$dir/images.tar" "${list[@]}"
+else
+  docker save -o "$dir/images.tar" "${list[@]}"
+fi
 printf '%s\n' "${list[@]}" > "$dir/images.txt"
 echo "$version" > "$dir/VERSION"
 
