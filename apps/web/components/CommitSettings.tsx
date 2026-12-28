@@ -39,7 +39,9 @@ export async function CommitSettings({ ws, blocked }: { ws: typeof workspaces.$i
             <input type="checkbox" name="coAuthor" defaultChecked={ws.commitCoAuthor} aria-describedby="ws-commit-coauthor-hint" /> Add Co-authored-by for the person who handed off the work
           </label>
           <span id="ws-commit-coauthor-hint" className="hint" style={{ marginTop: -8 }}>
-            The trailer carries the person&apos;s Gustwork account email, so anyone who can read the repository sees it.
+            {t.name === "GitHub"
+              ? "Only for people who linked their GitHub account, with GitHub's no-reply address. Others are not named, so nobody's email ends up in the repository."
+              : "The line carries the person's Gustwork account email, so anyone who can read the repository sees it."}
           </span>
           <label className="row" style={{ gap: 6 }}>
             <input type="checkbox" name="signOff" defaultChecked={ws.commitSignOff} /> Add Signed-off-by, for repositories that check the DCO
