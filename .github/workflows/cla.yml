@@ -1,6 +1,6 @@
 name: CLA
 
-# Contributor license agreement (CONTRIBUTING.md, docs/legal/cla.md). Make "CLA / check" a required
+# Contributor license agreement (CONTRIBUTING.md, docs/legal/cla.md). "CLA" is a required
 # status check on preview, where contributions land, and on main, so an unsigned outside
 # contribution can't be merged.
 #
@@ -26,6 +26,7 @@ permissions:
 
 jobs:
   check:
+    name: CLA # required by the branch rules, so its name must differ from every other job's
     runs-on: ubuntu-latest
     steps:
       # The base branch (the default for pull_request_target). Never check out the pull request here.
