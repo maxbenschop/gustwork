@@ -1690,8 +1690,8 @@ describe("server actions", () => {
       state.rows = [{ ...question, ...stackRun, status: "needs_human" }];
       expect(await attempt(CALLS.answerQuestion!.call)).toBeNull();
       expect(state.inserted[0]).toMatchObject({ blueprint: "implement-stack", branch: "gustwork/x", inputs: expect.objectContaining({ instructions: expect.stringMatching(/Answer \(from .+\): a/) }) });
-      // Claims the question, starts the run, records it on the question and saves the answer in one transaction; then tells open pages.
-      expect(state.writes).toEqual(["transaction", "update", "insert", "update", "insert", "enqueue", "execute"]);
+      // Claims the question, starts the run with the stack as it stands, records it on the question and saves the answer in one transaction; then tells open pages.
+      expect(state.writes).toEqual(["transaction", "update", "insert", "insert", "update", "insert", "enqueue", "execute"]);
     });
 
     it("sends an answer to a research question through the message queue, never straight into a run", async () => {

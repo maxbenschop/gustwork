@@ -28,7 +28,7 @@ const { redeemSignInLink } = await import("@gustwork/auth");
 const { and, eq } = await import("drizzle-orm");
 const { db } = await import("@/lib/db");
 const { createInvites, resendInvite } = await import("@/app/(app)/admin/people/actions");
-const { acceptInvite } = await import("./actions");
+const { acceptInvite, requestToJoin } = await import("./actions");
 
 type Seed = Awaited<ReturnType<typeof resetDb>>["acme"];
 let acme: Seed;
@@ -120,5 +120,32 @@ describe("an invitation", { timeout: 30_000 }, () => {
     mail.down = true;
     expect(await accept(path)).toBe(`NEXT_REDIRECT ${path}?done=not_emailed`);
     expect(await signedIn()).toEqual([]);
+  });
+});
+
+describe("the shared invite link", { timeout: 30_000 }, () => {
+  const TOKEN = "shared-link-token";
+  const ask = (email: string) => requestToJoin(TOKEN, form({ name: "Someone", email })).then((r) => JSON.stringify(r), (e: Error) => e.message);
+  const open = () => system().update(s.organizations).set({ inviteLinkToken: TOKEN, inviteLinkEnabled: true, inviteDomains: ["acme.test"] }).where(eq(s.organizations.id, acme.org.id));
+  const member = (email: string) => system().insert(s.users).values({ organizationId: acme.org.id, name: "Mo", email, role: "member" });
+
+  it("answers a member's address as it does a new one, and sends both a sign-in link", async () => {
+    await setUpEmail();
+    await open();
+    await member("mo@acme.test");
+    const fresh = await ask(NINA);
+    expect(fresh).toBe(`NEXT_REDIRECT /join/${TOKEN}?done=joined_check_email`);
+    expect(await ask("mo@acme.test")).toBe(fresh);
+    expect(mail.sent.map((m) => m.to)).toEqual([NINA, "mo@acme.test"]);
+  });
+
+  it("does so without email, and for an address outside the link's domains", async () => {
+    await open();
+    await member("mo@acme.test");
+    await member("mo@partner.test");
+    expect(await ask("mo@acme.test")).toBe(await ask(NINA));
+    expect(await ask("mo@partner.test")).toBe(await ask("new@partner.test"));
+    // Only the new address became a request: a member has nothing to ask for.
+    expect((await system().select().from(s.joinRequests)).map((r) => r.email)).toEqual(["new@partner.test"]);
   });
 });

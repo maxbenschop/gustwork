@@ -1,4 +1,4 @@
-import { planTitle, UNTITLED_PLAN, type RunEvent } from "@gustwork/core";
+import { planTitle, stackItemRow, UNTITLED_PLAN, type RunEvent } from "@gustwork/core";
 import { carryThreads, comments, messages, planVersions, plans, runs, stackItems, type Db } from "@gustwork/db";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Notifications } from "./notifications";
@@ -67,23 +67,7 @@ export function runOutput({ db, notifyRun, redact }: RunOutputDeps) {
 
   /** Keeps the run's stack table in step with the engine: one row per PR, replaced whole on every change. */
   async function saveStackItem(runId: string, e: Extract<RunEvent, { type: "stack.item" }>) {
-    const row = {
-      number: e.number,
-      title: e.title,
-      branch: e.branch,
-      state: e.state,
-      detail: e.detail ?? null,
-      prNumber: e.pr?.number ?? null,
-      prUrl: e.pr?.url ?? null,
-      checksPassed: e.checks?.passed ?? null,
-      checksTotal: e.checks?.total ?? null,
-      added: e.lines?.added ?? null,
-      removed: e.lines?.removed ?? null,
-      review: e.review ?? null,
-      afterClose: e.afterClose ?? null,
-      ci: e.ci ?? null,
-      updatedAt: new Date(),
-    };
+    const row = { ...stackItemRow(e), updatedAt: new Date() };
     await db
       .insert(stackItems)
       .values({ runId, position: e.position, ...row })

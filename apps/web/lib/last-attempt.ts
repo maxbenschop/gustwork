@@ -1,5 +1,5 @@
 import "server-only";
-import { afterClosePending, awaitingAfterClose, planRestack, stackItemFromRow, type StackItem } from "@gustwork/core";
+import { afterClosePending, awaitingAfterClose, planRestack, stackItemFromRow, stackItemRow, type StackItem } from "@gustwork/core";
 import { pullRequests, runs, runWip, stackItems, users } from "@gustwork/db";
 import { and, asc, desc, eq, inArray, like, ne } from "drizzle-orm";
 import { db } from "./db";
@@ -81,6 +81,14 @@ export async function lastAttempt(o: { planVersionId: string; workspaceId: strin
   const stack = rows.length ? rows.map((r) => stackItemFromRow(r, rows.length)) : ((newest.inputs.stack as StackItem[] | undefined) ?? []);
   if (awaitingAfterClose(stack) || afterClosePending(stack) || planRestack(stack, o.base).length) return null;
   return { ...found, stack };
+}
+
+/**
+ * Gives a run that goes on with a stack the stack as it stands. The run writes it again once its stack step
+ * starts; one that fails before that would otherwise show none, though its pull requests are open.
+ */
+export async function carryStack(tx: Pick<Tx, "insert">, runId: string, stack: StackItem[]): Promise<void> {
+  if (stack.length) await tx.insert(stackItems).values(stack.map((item) => ({ runId, position: item.position, ...stackItemRow(item) })));
 }
 
 /**

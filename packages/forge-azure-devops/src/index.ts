@@ -1,4 +1,5 @@
 import {
+  cutText,
   judgeCi,
   PullRequestExists,
   RepoUnreachable,
@@ -301,12 +302,12 @@ export class AzureDevOpsForge implements Forge, IssueTracker, ForgeInsights {
 
   async openPullRequest(input: { repo: string; head: string; base: string; title: string; body: string; draft?: boolean; labels?: string[]; reviewers?: string[] }) {
     // Azure DevOps refuses a title over 400 characters and a description over 4,000.
-    const description = input.body.length > 4000 ? `${input.body.slice(0, 3960)}\n\n…(cut to Azure DevOps' 4,000 characters)` : input.body;
+    const description = input.body.length > 4000 ? `${cutText(input.body, 3960)}\n\n…(cut to Azure DevOps' 4,000 characters)` : input.body;
     const created = (await this.az
       .json(input.repo, "POST", `${repoApi(input.repo)}/pullrequests`, {
         sourceRefName: `refs/heads/${input.head}`,
         targetRefName: `refs/heads/${input.base}`,
-        title: input.title.slice(0, 400) || "Gustwork change",
+        title: cutText(input.title, 400) || "Gustwork change",
         description,
         isDraft: input.draft ?? true,
         // Azure DevOps calls them tags, and creates one the project doesn't have yet.
@@ -418,12 +419,13 @@ export class AzureDevOpsForge implements Forge, IssueTracker, ForgeInsights {
   async ciStatus({ repo, ref, branch, base, ignore, expectMissing }: { repo: string; ref: string; branch?: string; base?: string; ignore?: readonly string[]; expectMissing?: boolean }): Promise<CiStatus> {
     const prs = await this.pullRequestsAt(repo, ref, branch);
     const [found, required] = await Promise.all([this.checksFor(repo, ref, branch, prs), base === undefined ? undefined : this.requiredPolicies(repo, base)]);
-    type Judged = { name: string; state: "pending" | "passed" | "failed"; required?: boolean; skipped?: boolean; expected?: boolean; check?: Check };
+    type Judged = { name: string; state: "pending" | "passed" | "failed"; required?: boolean; skipped?: boolean; cancelled?: boolean; expected?: boolean; check?: Check };
     const checks: Judged[] = found.map((c) => ({
       name: c.name,
       state: c.state === "running" ? ("pending" as const) : c.state === "failed" ? ("failed" as const) : ("passed" as const),
       ...(required ? { required: c.build ? c.build.definition !== undefined && required.builds.has(c.build.definition) : required.statuses.has(c.name.toLowerCase()) } : {}),
       ...(c.state === "skipped" ? { skipped: true } : {}),
+      ...(c.conclusion === "cancelled" ? { cancelled: true } : {}),
       check: c,
     }));
     if (required && expectMissing !== false) {

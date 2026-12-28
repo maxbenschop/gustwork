@@ -26,7 +26,7 @@ afterEach(() => {
  * A run whose first CI poll fails, right after a person pushed `theirs` to the branch.
  * The agent writes `app.txt` first, then `fix` when asked to fix CI.
  */
-function setup(o: { theirs: { file: string; content: string }; fix: { file: string; content: string } }) {
+function setup(o: { theirs: { file: string; content: string }; fix: { file: string; content: string }; cancelled?: boolean }) {
   const dir = mkdtempSync(join(tmpdir(), "gustwork-push-"));
   dirs.push(dir);
   const remote = join(dir, "remote.git");
@@ -90,7 +90,7 @@ function setup(o: { theirs: { file: string; content: string }; fix: { file: stri
         git(person, "add", "-A");
         git(person, "commit", "-q", "-m", "Apply suggestion");
         git(person, "push", "-q", "origin", branch);
-        return { state: "failure", failures: "test: expected four lines", checks: { passed: 0, total: 1 } };
+        return { state: "failure", failures: "test: expected four lines", checks: { passed: 0, total: 1 }, ...(o.cancelled ? { cancelled: true } : {}) };
       },
       postReview: async () => {},
       pullRequestStatus: async () => ({ state: "open", review: { state: "none", by: [] }, additions: 0, deletions: 0, base: "main", mergeable: "clean", headSha: "x" }),
@@ -111,7 +111,7 @@ function setup(o: { theirs: { file: string; content: string }; fix: { file: stri
     prompts: async (ref) => ref,
     clock: { sleep: async () => {}, now: () => 0 },
   };
-  return { remote, repo, deps, judged };
+  return { remote, repo, deps, judged, agentRuns: () => agentRuns };
 }
 
 const run = async (deps: EngineDeps) => {
@@ -133,6 +133,16 @@ describe("a push to the agent's branch while CI runs", () => {
     // The second CI round judges the commit that was pushed, the one on top of the person's.
     expect(judged[1]).toBe(git(remote, "rev-parse", branch));
     expect(events.some((e) => e.type === "log" && e.message.includes("Someone pushed to") && e.message.includes("Apply suggestion"))).toBe(true);
+  });
+
+  it("judges the person's commit when their push cancelled CI on the run's own, without asking for a fix", async () => {
+    const { remote, deps, judged, agentRuns } = setup({ theirs: { file: "notes.txt", content: "from Sam\n" }, fix: { file: "app.txt", content: "not asked for\n" }, cancelled: true });
+    const { res, events } = await run(deps);
+    expect(res.status).toBe("succeeded");
+    expect(agentRuns()).toBe(1);
+    expect(git(remote, "log", "--format=%s", branch)).toBe("Apply suggestion\ngustwork: implement plan\ninit");
+    expect(judged).toEqual([git(remote, "rev-parse", `${branch}~1`), git(remote, "rev-parse", branch)]);
+    expect(events.some((e) => e.type === "log" && e.message.includes("was cancelled because"))).toBe(true);
   });
 
   it("stops as needs-you when the fix does not apply on top of the person's commit", async () => {

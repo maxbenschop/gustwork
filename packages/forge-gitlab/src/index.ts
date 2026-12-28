@@ -1,5 +1,6 @@
 import {
   ignoresCheck,
+  cutText,
   judgeCi,
   PullRequestExists,
   reviewerNames,
@@ -204,7 +205,7 @@ export class GitLabForge implements Forge, IssueTracker, ForgeInsights {
   }
 
   async openPullRequest(input: { repo: string; head: string; headRepo?: string; base: string; title: string; body: string; draft?: boolean; labels?: string[]; reviewers?: string[] }) {
-    const title = input.title.slice(0, 240) || "Gustwork change";
+    const title = cutText(input.title, 240) || "Gustwork change";
     // From a fork, the merge request is created through the fork and targets the project: it lives in the project, numbered there.
     const fork = input.headRepo && input.headRepo.toLowerCase() !== input.repo.toLowerCase() ? input.headRepo : undefined;
     const body = {
@@ -296,13 +297,13 @@ export class GitLabForge implements Forge, IssueTracker, ForgeInsights {
     }
 
     const checks: (JudgedCheck & { job: Job })[] = going.length
-      ? going.map((job) => ({ name: job.name, state: jobState(job), ...(job.status === "skipped" ? { skipped: true } : {}), ...(required.length ? { required: true } : {}), job }))
+      ? going.map((job) => ({ name: job.name, state: jobState(job), ...(job.status === "skipped" ? { skipped: true } : {}), ...(job.status === "canceled" ? { cancelled: true } : {}), ...(required.length ? { required: true } : {}), job }))
       : // Nothing runs until someone starts a job. Like a pipeline whose jobs were all skipped, that tests nothing.
         jobs.map((job) => ({ name: job.name, state: "passed", skipped: true, job }));
     if (going.length && expectMissing !== false) checks.push(...required.map((job) => ({ name: job.name, state: "pending" as const, required: true, expected: true, job })));
     const verdict = await judgeCi(checks, { ignore }, async ({ job }, i) => {
       // A job's log, for the first few; an external status has none, only its description.
-      const log = i < 5 ? await this.jobLog(job.at.project, job.id) : "";
+      const log = i < 5 ? (await this.jobLog(job.at.project, job.id)) || (await this.childFailures(repo, job)) : "";
       return `- ${job.name}: ${job.status}\n${(job.description ?? "").slice(0, 1500)}\n${log}`;
     });
     // Jobs that never got their turn and that a merge doesn't need: named, so that nobody takes them for passed.
@@ -394,6 +395,22 @@ export class GitLabForge implements Forge, IssueTracker, ForgeInsights {
       if (err instanceof GitLabError && err.status === 422) return false;
       throw err;
     }
+  }
+
+  /**
+   * The jobs that failed in the child pipeline a job started, each with the end of its log. The job itself has
+   * none: it runs nothing, and GitLab shows it as failed when the child failed. Empty for any other job.
+   */
+  private async childFailures(repo: string, job: Job): Promise<string> {
+    if (!job.pipeline_id || job.status !== "failed") return "";
+    const bridges = (await unlessUnreachable(this.gl.json(repo, "GET", `/projects/${job.at.project}/pipelines/${job.pipeline_id}/bridges?per_page=100`), [])) as { id: number; downstream_pipeline?: { id: number; project_id?: number } | null }[];
+    const child = bridges.find((b) => b.id === job.id)?.downstream_pipeline;
+    if (!child) return "";
+    const project = String(child.project_id ?? job.at.project);
+    const failed = (await unlessUnreachable(this.gl.json(repo, "GET", `/projects/${project}/pipelines/${child.id}/jobs?scope[]=failed&per_page=100`), [])) as { id: number; name: string; allow_failure?: boolean }[];
+    const out: string[] = [];
+    for (const j of failed.filter((f) => !f.allow_failure).slice(0, MAX_CHILD_JOBS)) out.push(`In the pipeline it started, ${j.name} failed:\n${await this.jobLog(project, j.id)}`);
+    return out.join("\n");
   }
 
   private async jobLog(project: string, job: number): Promise<string> {
@@ -740,6 +757,9 @@ export class GitLabForge implements Forge, IssueTracker, ForgeInsights {
     return { number: mr.iid, title: mr.title, url: mr.web_url, headSha: mr.sha ?? "", merged: mr.state === "merged", diff: await this.gl.text(repo, `${path}/raw_diffs`) };
   }
 }
+
+/** Failed jobs of a child pipeline whose log the agent gets. */
+const MAX_CHILD_JOBS = 3;
 
 /** What `call` gives, or `otherwise` when the token can't see it: a fork it isn't a member of, or a feature the project has turned off. */
 async function unlessUnreachable<T>(call: Promise<T>, otherwise: T): Promise<T> {

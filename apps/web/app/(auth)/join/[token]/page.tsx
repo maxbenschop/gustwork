@@ -11,8 +11,7 @@ export const metadata = { title: "Join" };
 const DONE: Record<string, [string, string]> = {
   joined_check_email: ["You're in", "We sent a sign-in link to your work email. Open it to sign in; it expires in 15 minutes."],
   joined: ["You're in", "Email isn't set up on this Gustwork, so ask an admin for a sign-in link to finish signing in."],
-  requested: ["Request sent", "An admin or the team's lead will look at it. You'll hear from them."],
-  already: ["You're already a member", "That email address already belongs to someone in this organization."],
+  requested: ["Request sent", "An admin or the team's lead will look at it. You'll hear from them. If you're already a member, sign in instead."],
 };
 
 export default async function JoinPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ done?: string }> }) {
@@ -26,11 +25,9 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
       <div className="auth-card" role="status">
         <h1>{finished[0]}</h1>
         <p className="muted">{finished[1]}</p>
-        {done !== "requested" && (
-          <a className="btn btn-md" href="/sign-in">
-            Go to sign-in
-          </a>
-        )}
+        <a className="btn btn-md" href="/sign-in">
+          Go to sign-in
+        </a>
       </div>
     );
   }

@@ -2563,6 +2563,23 @@ steps:
     expect(results(events).map((r) => r.outcome)).toEqual(["passed"]);
   });
 
+  it("moves on after twenty minutes when the other CI system never reports: it isn't connected", async () => {
+    const quiet = async (status: CiStatus, ciConfig: string) => {
+      const f = fakes({ ciStatuses: [status], ciConfig, clockMoves: true });
+      const events: RunEvent[] = [];
+      const res = await runBlueprint(implement, inputs, model, f.deps, (e) => void events.push(e));
+      return { res, outcomes: results(events).map((r) => r.outcome), log: logs(events).find((m) => m.startsWith("Nothing reported on")), minutes: f.now() / 60_000 };
+    };
+    for (const [status, config] of [[none, "Jenkinsfile\n"], [notRun, ".circleci/config.yml\n.github/workflows/release.yml\n"]] as const) {
+      const r = await quiet(status, config);
+      expect(r.outcomes).toEqual(["not_run"]);
+      expect(r.log).toMatch(/within 20 minutes, though the repository has (Jenkinsfile|\.circleci\/config\.yml): that CI is most likely not connected to it\. Moving on/);
+      expect(r.minutes).toBeLessThan(25);
+    }
+    // The host can't say whether its own CI is on its way: that is waited for as before.
+    expect((await quiet(none, "Jenkinsfile\n.github/workflows/ci.yml\n")).res.error).toContain("CI did not finish within 45 minutes");
+  });
+
   it("gives a required check its ten minutes when no workflow ran, and says the change can't merge without it", async () => {
     const waited = async (ci?: CiSettings) => {
       const f = fakes({ ciStatuses: [{ ...notRun, list: [{ name: "build", state: "pending", required: true }] }], ciConfig: true, clockMoves: true });

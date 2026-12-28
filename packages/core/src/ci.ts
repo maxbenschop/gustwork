@@ -28,6 +28,14 @@ export const MAX_CI_FIXES = 10;
 export const NO_CI_GRACE_MINUTES = 3;
 
 /**
+ * How long a commit may go without any check, status or pipeline reporting when the repository has
+ * a config file of a CI system the code host doesn't run itself. Such a system says that it started,
+ * or is queued, long before this. One that isn't connected to the repository never says anything,
+ * and would hold the run until its CI timeout.
+ */
+export const OTHER_CI_GRACE_MINUTES = 20;
+
+/**
  * Where CI systems keep their config in a repository, as `git ls-files` pathspecs. A repository
  * with none of these whose commits get no checks has no CI. CI configured only on a server
  * (a Jenkins job without a Jenkinsfile) reports a pending status within the grace period, or the
@@ -102,6 +110,8 @@ export interface CiCheck {
   required?: boolean;
   /** A finished check that gave no verdict: its job was skipped, or it ended neutral. Hosts count it as passed. */
   skipped?: boolean;
+  /** A failed check that was cancelled before it had a verdict, as CI does with a commit once a newer one is pushed. */
+  cancelled?: boolean;
 }
 
 /**
@@ -237,7 +247,7 @@ export async function judgeCi<T extends JudgedCheck>(all: readonly T[], opts: { 
   if (failed.length) {
     const failures: string[] = [];
     for (const [i, c] of failed.entries()) failures.push(await describe(c, i));
-    return { state: "failure", failures: failures.join("\n\n"), checks, ...extra };
+    return { state: "failure", failures: failures.join("\n\n"), checks, ...(failed.every((c) => c.cancelled) ? { cancelled: true } : {}), ...extra };
   }
   const awaiting = counts.filter((c) => c.expected).map((c) => c.name);
   if (awaiting.length) return { state: "pending", failures: "", awaiting, ...mayStillCome, ...extra };

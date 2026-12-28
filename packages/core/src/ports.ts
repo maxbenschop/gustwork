@@ -297,6 +297,8 @@ export interface CiStatus {
   failures: string;
   /** Finished checks that passed, out of all checks, when the forge reports them. */
   checks?: { passed: number; total: number };
+  /** Set with "failure" when every check that failed was cancelled: nothing was found wrong with the commit. */
+  cancelled?: boolean;
   /**
    * Set with "pending" when nothing that counts has reported on the commit yet, and no required
    * check is being waited for (`awaiting`): no check run, no commit status, no pipeline. The engine moves on after a few minutes of this when the

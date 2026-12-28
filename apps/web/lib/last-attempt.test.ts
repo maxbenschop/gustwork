@@ -100,7 +100,9 @@ describe("handing a plan off again", { timeout: 60_000 }, () => {
       { position: 2, branch: `${BRANCH}/pr-2`, state: "failed" },
     ]);
 
-    // That run gets no sandbox: it ends without having shown its stack.
+    // Its page shows the stack from the start, also when it gets no sandbox and ends before its stack step.
+    const shown = await db.select().from(stackItems).where(eq(stackItems.runId, run.id));
+    expect(shown.map((r) => [r.position, r.state, r.prNumber]).sort()).toEqual([[1, "in_review", 7], [2, "failed", null]]);
     await db.update(runs).set({ status: "failed" }).where(eq(runs.id, run.id));
     const again = await handOff({ stacked: true });
     expect(again.branch).toBe(BRANCH);

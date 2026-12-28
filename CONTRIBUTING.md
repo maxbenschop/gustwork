@@ -41,15 +41,14 @@ there.
 | `main` | What has been approved. Releases are tagged here | A promotion: a pull request from `preview` |
 
 1. Branch from `preview` and open your pull request against it; it is the
-   base GitHub offers. CI runs the main checks on the pull request (not on
+   base GitHub offers. CI runs in full on the pull request (not on
    drafts) and does not run again once it merges.
 2. Try the change on `preview`. To test the images a release would ship, tag a
    pre-release there ([docs/releases.md](docs/releases.md#cutting-a-release-maintainers)).
 3. A maintainer promotes: a pull request from `preview` into `main`, merged
    with **a merge commit**. Never squash or rebase a promotion: `main` would
    then hold copies of the commits on `preview`, and the next promotion
-   conflicts with itself. That pull request is where CI runs the heavy jobs
-   (images, offline bundle, backup and restore, sandbox conformance).
+   conflicts with itself.
 
    ```bash
    gh pr create --base main --head preview --title "Promote preview to main" --label "skip changelog"

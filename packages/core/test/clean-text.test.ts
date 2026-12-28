@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanJson, cleanText } from "../src/clean-text";
+import { cleanJson, cleanText, cutText } from "../src/clean-text";
 import { redactor } from "../src/redact";
 
 /** What a cut to a length leaves of an emoji: one of the two units JavaScript keeps it as. */
@@ -16,6 +16,15 @@ describe("cleanText (gustwork#454)", () => {
   it("happens before a secret is looked for, so a NUL can't hide one", () => {
     const key = ["sk", "ant-api03-0123456789abcdefghij"].join("-");
     expect(redactor(null)(`key ${key.slice(0, 12)}\0${key.slice(12)}`)).toBe("key [redacted]");
+  });
+});
+
+describe("cutText", () => {
+  it("cuts to a length, and leaves an emoji out rather than half of it", () => {
+    expect(cutText("Add 🚀", 10)).toBe("Add 🚀");
+    expect(cutText("Add 🚀", 6)).toBe("Add 🚀");
+    expect(cutText("Add 🚀", 5)).toBe("Add ");
+    expect(cutText("Add 🚀!", 6)).toBe("Add 🚀");
   });
 });
 

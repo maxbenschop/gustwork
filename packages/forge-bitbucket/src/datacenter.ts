@@ -1,4 +1,5 @@
 import {
+  cutText,
   judgeCi,
   PullRequestExists,
   RepoUnreachable,
@@ -197,7 +198,7 @@ export class BitbucketDataCenterForge implements Forge, IssueTracker, ForgeInsig
     const problems: string[] = [];
     const repository = this.repository(input.repo);
     const body: Record<string, unknown> = {
-      title: input.title.slice(0, 255) || "Gustwork change",
+      title: cutText(input.title, 255) || "Gustwork change",
       description: input.body,
       fromRef: { id: `refs/heads/${input.head}`, repository },
       toRef: { id: `refs/heads/${input.base}`, repository },

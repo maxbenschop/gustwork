@@ -330,6 +330,24 @@ export function newestRunByBranch<R extends { id: string; branch: string | null;
   return new Map(runs.map((r) => [r.id, (r.branch && newest.get(r.branch)) || r]));
 }
 
+/** What the `stack_items` table keeps of a pull request in a stack, besides its run and position: the other way around from `stackItemFromRow`. */
+export const stackItemRow = (item: Omit<StackItem, "total">) => ({
+  number: item.number,
+  title: item.title,
+  branch: item.branch,
+  state: item.state,
+  detail: item.detail ?? null,
+  prNumber: item.pr?.number ?? null,
+  prUrl: item.pr?.url ?? null,
+  checksPassed: item.checks?.passed ?? null,
+  checksTotal: item.checks?.total ?? null,
+  added: item.lines?.added ?? null,
+  removed: item.lines?.removed ?? null,
+  review: item.review ?? null,
+  afterClose: item.afterClose ?? null,
+  ci: item.ci ?? null,
+});
+
 /** A stored stack row (the `stack_items` table) as the engine's `StackItem`, for a run that continues the stack. */
 export function stackItemFromRow(
   row: {

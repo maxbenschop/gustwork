@@ -664,6 +664,10 @@ and it doesn't cover the body. Serve these paths over TLS only.
   - push, repository and installation events queue code search indexing,
     which only ever reads repositories Gustwork can already reach
     ([code-search.md](code-search.md));
+  - a `/gustwork fix` comment on a pull request an agent opened sends that pull
+    request's review feedback, with the comment's notes, to an agent that pushes
+    to its branch. The code host is asked first whether the person who wrote it
+    may push to the repository ([code-hosts.md](code-hosts.md));
   - merge and deployment events are recorded against the run that made the
     pull request ([deploys.md](deploys.md)).
 - **Past the sign-in proxy.** `/api/webhooks/` is listed as public in
@@ -931,7 +935,7 @@ What you install, and how it is checked before it reaches you.
   and SLSA provenance. [releases.md](releases.md#verifying-a-release) shows
   how to verify them.
 - **Image scan at release.** Every image is built and scanned with Trivy
-  before any is pushed. A critical vulnerability with a fix available stops
+  for both architectures before any is pushed. A critical vulnerability with a fix available stops
   the release.
 - **Weekly scans.** [`.github/workflows/security.yml`](../.github/workflows/security.yml)
   audits the dependency tree (`pnpm audit`, failing on high and critical) and

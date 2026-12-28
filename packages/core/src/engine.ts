@@ -4,7 +4,7 @@ import type { Blueprint, Step } from "./blueprint";
 import { CONFIG_FILE, DEFAULT_CHECK_TIMEOUT_SECONDS, LEGACY_LINT_SCRIPT, parseChecksConfig, scopeChecks, type CheckCommand, type ChecksConfig } from "./checks";
 import { PullRequestExists, RepoUnreachable } from "./ports";
 import { WHOLE_OUTPUT_BYTES } from "./output";
-import { CI_CONFIG_PATHSPECS, DEFAULT_CI_SETTINGS, describeIgnored, ignoresCheck, isHostCiConfig, NO_CI_GRACE_MINUTES, REQUIRED_CHECK_GRACE_MINUTES, type CiSettings, type IgnoredCheck } from "./ci";
+import { CI_CONFIG_PATHSPECS, DEFAULT_CI_SETTINGS, describeIgnored, ignoresCheck, isHostCiConfig, NO_CI_GRACE_MINUTES, OTHER_CI_GRACE_MINUTES, REQUIRED_CHECK_GRACE_MINUTES, type CiSettings, type IgnoredCheck } from "./ci";
 import type { ChatModel, CiOutcome, CiStatus, IssueRef, Clock, DocsSearch, ExecResult, Forge, Handback, Harness, Mergeable, ModelAccess, Origin, ReviewThread, RunEvent, Sandbox, SandboxProvider, StackItem, StackState, TakeoverControl, TestMapStore, ToolGateway, UncheckedOutcome } from "./ports";
 import type { Checkpoint, Wip } from "./recovery";
 import { formatLimit, goOnWith, keptCopyNote, stepsToSkip, usableWip } from "./recovery";
@@ -1610,6 +1610,15 @@ export async function runBlueprint(
           await report({ state: "unchecked", outcome: "no_ci" });
           await ciResult(step, "no_ci", change);
           return "no_ci";
+        } else if (!status.onlyIgnored && deps.clock.now() - quietSince >= OTHER_CI_GRACE_MINUTES * 60_000) {
+          // Another system's config is there, but that system never said it started: most likely it isn't connected.
+          // The host must have nothing to come either: no config of its own CI, or its word that nothing ran.
+          const files = (await ciConfig(step)) ?? [];
+          const others = files.filter((f) => !isHostCiConfig(deps.forge.kind, f));
+          if (others.length && (others.length === files.length || status.unchecked === "not_run")) {
+            const required = (status.list ?? []).map((c) => c.name).filter((name) => !ignoresCheck(ignore, name));
+            return goOnUnchecked("not_run", `Nothing reported on ${sha.slice(0, 7)} within ${OTHER_CI_GRACE_MINUTES} minutes, though the repository has ${others.slice(0, 3).join(", ")}: that CI is most likely not connected to it`, required);
+          }
         }
         if (!status.unchecked || failures > 0) {
           if (failures === 0) uncheckedSince = undefined;
@@ -1678,6 +1687,16 @@ export async function runBlueprint(
         await report({ state: "passed", checks: status.checks, ignored });
         await ciResult(step, "passed", change, ignored);
         return "passed";
+      }
+      if (status.cancelled) {
+        // CI stops working on a commit once a newer one is pushed. That one is then the commit to judge, and this no round.
+        await takeInRemoteCommits(step, branch);
+        const head = (await exec(step, "git rev-parse HEAD")).stdout.trim();
+        if (head !== sha) {
+          await emit({ type: "log", step, message: `CI on ${sha.slice(0, 7)} was cancelled because ${branch} has a newer commit; waiting for CI on ${head.slice(0, 7)}` });
+          round--;
+          continue;
+        }
       }
       if (round === o.maxRounds) throw new NeedsHuman(`CI still failing after ${o.maxRounds} rounds:\n${tail(status.failures, 4000)}`);
       if (ci.maxFixes !== null && ciFixes >= ci.maxFixes) {

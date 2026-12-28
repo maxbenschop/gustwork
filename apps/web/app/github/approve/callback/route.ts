@@ -1,5 +1,5 @@
 import { isHosted } from "@gustwork/db";
-import { GitHubIdentityError } from "@gustwork/forge-github";
+import { GitHubIdentityError, GitHubKeptOutError } from "@gustwork/forge-github";
 import { type NextRequest } from "next/server";
 import { requestOrganization } from "@/lib/auth";
 import { currentOrganizationId, db } from "@/lib/db";
@@ -37,6 +37,6 @@ export async function GET(req: NextRequest) {
     return done(outcome.result);
   } catch (err) {
     if (!(err instanceof GitHubIdentityError)) console.error("[github] approving an installation failed", err);
-    return done("error");
+    return done(err instanceof GitHubKeptOutError ? "kept_out" : "error");
   }
 }
