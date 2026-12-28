@@ -11,6 +11,10 @@ name: CLA
 # signatures.json through the API as data, with a read-only token and no secrets.
 # Since GitHub reads this file from the default branch, the check first runs on pull requests opened
 # after it is merged.
+#
+# GitHub blocks `pull_request_target` on public repositories unless a policy allows it. Ours is under
+# Settings > Actions > Policies and names this file only. A fork needs its own, or this workflow ends
+# as "Startup failure".
 
 on:
   pull_request_target:
