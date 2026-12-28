@@ -33,7 +33,7 @@ test("Cancel a run while the agent is working", async ({ page, reviewerPage, sce
   await scenario.step("The session says so, and the plan can be handed off again", async () => {
     await page.getByRole("link", { name: "Open session" }).click();
     await page.waitForURL(/\/s\/[0-9a-f-]+/);
-    await expect(page.getByRole("main")).toContainText(/Cancell?ed/);
+    await expect(page.getByRole("main")).toContainText(/cancelled the .+ run/);
     await expect(page.getByRole("region", { name: "Plan" }).getByRole("button", { name: "Hand off to agent" })).toBeEnabled();
   });
 });
