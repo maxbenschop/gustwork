@@ -10,14 +10,14 @@ test("Agent asks a question and continues on the same branch", async ({ page, re
     page,
     reviewerPage,
     scenario,
-    "Export a `DEFAULT_CURRENCY` constant (an ISO 4217 code) from src/money.ts and make it the default for `formatMoney`'s currency argument. " +
+    "Export a `DEFAULT_CURRENCY` constant (an ISO 4217 code) from src/money.ts and make it the default for `formatCents`'s currency argument. " +
       "Which currency it is has not been decided yet: the plan must leave it as an open question for the implementer to ask.",
   );
 
   const asked = await scenario.step("Hand off; the agent stops and asks which currency", async () => {
     await handOff(page, {
       execution: "single",
-      instructions: "Make DEFAULT_CURRENCY the default currency of formatMoney. Nobody has told you which currency it is: ask me before you write any code, and do not guess.",
+      instructions: "Make DEFAULT_CURRENCY the default currency of formatCents. Nobody has told you which currency it is: ask me before you write any code, and do not guess.",
     });
     const run = await awaitRun(scenario, "The implementation run (until it asks)", sessionId, ["implement-plan"], 0, ["needs_human"], 20);
     const question = (await eventsOf(run.id)).find((e) => e.event.type === "question");

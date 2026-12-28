@@ -141,7 +141,7 @@ export function SetupWizard({ detectedUrl, email }: { detectedUrl: string; email
               <div className="method">
                 <div>
                   <strong>Email link</strong>
-                  <span className="faint">{email.ready ? (email.toLog ? "Development: links are printed to the server log." : "People get a link and a code by email.") : "Set up email on Admin → Security after setup. Until then, get sign-in links on the server with pnpm gustwork auth link."}</span>
+                  <span className="faint">{email.ready ? (email.toLog ? "Development: links are printed to the server log." : "People get a link and a code by email.") : "Set up email on Admin → Security after setup. Until then, get sign-in links on the server with gustwork auth link."}</span>
                 </div>
                 <span className="badge" data-tone={email.ready ? "ok" : "neutral"}>
                   {email.ready ? "Ready" : "Needs email"}

@@ -32,7 +32,8 @@ export interface UsageRun {
   blueprint: string;
   model: string;
   status: string;
-  prUrl: string | null;
+  /** Pull requests this run opened: each one of a stack, and not one an earlier run had already opened. */
+  prs: number;
   sandboxMs: number;
   sandboxRateUsd: number | null;
   /** Runs, PRs and sandbox time count in the period the run started; model spend in the period each call was made. */
@@ -121,7 +122,7 @@ function groupUsageBy(runs: readonly UsageRun[], calls: readonly UsageCalls[], o
     if (!r.startedInPeriod) continue;
     const g = at(of(r));
     g.runs++;
-    if (r.prUrl) g.prs++;
+    g.prs += r.prs;
     g.sandboxMs += r.sandboxMs;
     const cost = sandboxCostUsd(r.sandboxMs, r.sandboxRateUsd);
     if (cost === null) g.sandboxUnpricedMs += r.sandboxMs;

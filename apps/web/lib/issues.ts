@@ -301,7 +301,7 @@ async function fix(t: IssueTrigger, ws: Workspace, model: Target, by: By, billed
     await tx.insert(messages).values({ sessionId: session.id, role: "user", content: redact.text(text), authorId: by?.id ?? null, status: "queued", meta: { queued: redact.json({ mode: "plan" as const, ...model, ...queued }) } });
     return null;
   });
-  if (refused) return { ignored: refused };
+  if (refused) return refuse(refused);
   // Never throws: a failure shows in the session as a failed run or a message still waiting.
   const runId = await startNextTurn(db, session.id, enqueueRun).catch((err) => {
     console.error("[issues] could not start the next turn", err);
@@ -314,6 +314,9 @@ async function fix(t: IssueTrigger, ws: Workspace, model: Target, by: By, billed
   }
   return { started: "fix", runId, sessionId: session.id };
 }
+
+/** A refusal the person who commented should see: `why` also goes in the delivery log. Gustwork's own words only, since the issue may be public. */
+const refuse = (why: string, reply = `${why[0]!.toUpperCase()}${why.slice(1)}.`): { ignored: string; reply: string } => ({ ignored: why, reply: `Gustwork didn't start an agent. ${reply}` });
 
 /** `gustwork:flaky` / `/gustwork fix-flaky`: the flaky-test fixer on a fresh branch. */
 async function fixFlaky(t: IssueTrigger, ws: Workspace, model: Target, by: By, billed: Billed): Promise<StartResult> {
@@ -358,16 +361,17 @@ async function fixFlaky(t: IssueTrigger, ws: Workspace, model: Target, by: By, b
  */
 async function implement(t: IssueTrigger, ws: Workspace, model: Target, by: By, billed: Billed): Promise<StartResult> {
   const [session] = await db.select().from(sessions).where(eq(sessions.issueKey, issueKey(t.issue)));
-  if (!session || session.workspaceId !== ws.id) return { ignored: "no plan for this issue yet: label it `gustwork` or comment `/gustwork plan` first" };
+  if (!session || session.workspaceId !== ws.id) return refuse("no plan for this issue yet: label it `gustwork` or comment `/gustwork plan` first");
   const latest = await latestPlan(session.id);
-  if (!latest) return { ignored: "no plan for this issue yet: wait for the plan run to finish" };
+  if (!latest) return refuse("no plan for this issue yet: wait for the plan run to finish");
   const { plan, version: v } = latest;
   const { status } = await approvalState(ws, v);
-  if (!status.met) return { ignored: `version ${v.version} of the plan can't be handed off yet: ${status.title}. ${status.detail}` };
+  // Who has to approve it stays in Gustwork: the reply may be on a public issue.
+  if (!status.met) return refuse(`version ${v.version} of the plan can't be handed off yet: ${status.title}. ${status.detail}`, `Version ${v.version} of the plan still needs approval in Gustwork before it can be handed off.`);
   // One change across several repositories (gustwork#213) is split per repository by "Hand off" in the session, which
   // checks the person against each workspace. Nobody is signed in here, and one run would implement every step in this repository.
   const elsewhere = otherRepos(parsePrStack(v.content), ws.repo);
-  if (elsewhere.length) return { ignored: `version ${v.version} of the plan has steps in ${repoList(elsewhere)}: hand it off from the session in Gustwork, which starts a run in each repository` };
+  if (elsewhere.length) return refuse(`version ${v.version} of the plan has steps in ${repoList(elsewhere)}: hand it off from the session in Gustwork, which starts a run in each repository`, `Version ${v.version} of the plan has steps in more than one repository. Hand it off from its session in Gustwork.`);
   const environmentId = await trackerEnvironment(billed);
   if (environmentId && typeof environmentId === "object") return environmentId;
 
@@ -430,7 +434,7 @@ async function implement(t: IssueTrigger, ws: Workspace, model: Target, by: By, 
     });
     return run!;
   });
-  if (!run) return { ignored: `version ${v.version} of the plan is already handed off` };
+  if (!run) return refuse(`version ${v.version} of the plan is already handed off`);
   // A waiting run is enqueued too, as from the UI: its job wakes a worker for another run, and claims skip this one.
   await enqueueRun(run.id);
   await notifySession(db, session.id);

@@ -1,6 +1,6 @@
 import "server-only";
 import { costCentreFor } from "@gustwork/core";
-import { billedTeam, businessUnits, chargebackSnapshot, modelCalls, monthOf, runs, teams, users, workspaces } from "@gustwork/db";
+import { billedTeam, businessUnits, chargebackSnapshot, modelCalls, monthOf, runs, stackItems, teams, users, workspaces } from "@gustwork/db";
 import { and, eq, gt, gte, inArray, lt, or, sql, sum } from "drizzle-orm";
 import { db } from "./db";
 import type { PhaseUsage, UsageCalls, UsageRun } from "./usage-report";
@@ -91,7 +91,22 @@ export async function usageForPeriod(from: Date, to: Date): Promise<{ runs: Usag
   const started = sql<Date>`coalesce(${runs.startedAt}, ${runs.createdAt})`;
   const inPeriod = and(gte(started, from), lt(started, to))!;
   const withCalls = [...new Set(calls.flatMap((c) => (c.runId ? [c.runId] : [])))];
+  // Every pull request counts once, for the first run that had it: a stack is one per step, and a run
+  // that continues or fixes an earlier one carries the same pull requests.
+  const opened = db.$with("opened").as(
+    db
+      .select({ runId: sql<string>`run_id`.as("opened_run_id"), prs: sql<number>`count(*)`.as("opened_prs") })
+      .from(
+        sql`(select distinct on (pr_url) pr_url, run_id from (
+          select ${runs.prUrl} as pr_url, ${runs.id} as run_id, ${runs.createdAt} as at from ${runs} where ${runs.prUrl} is not null
+          union all
+          select ${stackItems.prUrl}, ${runs.id}, ${runs.createdAt} from ${stackItems} join ${runs} on ${runs.id} = ${stackItems.runId} where ${stackItems.prUrl} is not null
+        ) every_pr order by pr_url, at, run_id) first_run`,
+      )
+      .groupBy(sql`run_id`),
+  );
   const rows = await db
+    .with(opened)
     .select({
       id: runs.id,
       workspaceId: workspaces.id,
@@ -107,7 +122,7 @@ export async function usageForPeriod(from: Date, to: Date): Promise<{ runs: Usag
       blueprint: runs.blueprint,
       model: runs.model,
       status: runs.status,
-      prUrl: runs.prUrl,
+      prs: sql<number>`coalesce(${opened.prs}, 0)`.mapWith(Number),
       sandboxMs: runs.sandboxMs,
       sandboxRateUsd: runs.sandboxRateUsd,
       startedInPeriod: sql<boolean>`${inPeriod}`,
@@ -118,6 +133,7 @@ export async function usageForPeriod(from: Date, to: Date): Promise<{ runs: Usag
     .leftJoin(teams, eq(teams.id, billedTeam))
     .leftJoin(businessUnits, eq(teams.unitId, businessUnits.id))
     .leftJoin(users, eq(runs.createdBy, users.id))
+    .leftJoin(opened, eq(opened.runId, runs.id))
     .where(withCalls.length ? or(inPeriod, inArray(runs.id, withCalls)) : inPeriod);
   const frozen = isWholeMonth(from, to) ? await chargebackSnapshot(db, monthOf(from)) : null;
   return {
@@ -136,7 +152,7 @@ export async function usageForPeriod(from: Date, to: Date): Promise<{ runs: Usag
       blueprint: r.blueprint,
       model: r.model,
       status: r.status,
-      prUrl: r.prUrl,
+      prs: r.prs,
       sandboxMs: r.sandboxMs,
       sandboxRateUsd: r.sandboxRateUsd,
       startedInPeriod: !!r.startedInPeriod,

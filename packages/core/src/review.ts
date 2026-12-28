@@ -89,6 +89,7 @@ export const REVIEW_FORMAT = `Answer with one JSON object in a \`\`\`json code b
 - "file" is the path after "b/" in the diff. "line" is a line number in the new version of the file, on a line the diff adds or shows as context.
 - "severity" is "blocking" (must be fixed before merging), "should_fix" or "nit".
 - "end_line" and "suggestion" are optional. Only give a suggestion when you are sure of the exact replacement; it replaces every line from "line" to "end_line" (or just "line").
+- It must be valid JSON: inside a string, write a double quote as \\" and a line break as \\n.
 - No findings: return "findings": [] and say so in the summary.`;
 
 const SEVERITY_ALIASES: Record<string, Severity> = {
@@ -130,6 +131,53 @@ export function incompleteAnswer(err: unknown): IncompleteAnswer {
   throw err;
 }
 
+/** The names a reviewer's JSON may use. A repaired answer with any other name was read wrong. */
+const REVIEW_KEYS = new Set(["summary", "findings", "file", "line", "end_line", "severity", "title", "explanation", "suggestion"]);
+
+/**
+ * Models quote code in their JSON and forget to escape it (`"title": "Returns "0%" for 1"`), which makes
+ * the whole answer invalid. This escapes the quotes and line breaks inside strings: a quote ends its
+ * string only where JSON could go on after it, with the next name or the end of the object or list.
+ * Undefined when that still isn't JSON, or reads as something other than a review.
+ */
+function repairReviewJson(text: string): unknown {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '"') {
+      out += text[i];
+      continue;
+    }
+    const name = /^"[A-Za-z_]+"\s*:/.exec(text.slice(i, i + 64));
+    if (name) {
+      out += name[0];
+      i += name[0].length - 1;
+      continue;
+    }
+    out += '"';
+    for (i++; i < text.length; i++) {
+      const c = text[i]!;
+      if (c === "\\") out += c + (text[++i] ?? "");
+      else if (c === "\n") out += "\\n";
+      else if (c === "\r") out += "\\r";
+      else if (c === "\t") out += "\\t";
+      else if (c !== '"') out += c;
+      else if (/^"\s*(?:,\s*"[A-Za-z_]+"\s*:|\}\s*(?:[,\]}]|$))/.test(text.slice(i, i + 200))) break;
+      else out += '\\"';
+    }
+    out += '"';
+  }
+  try {
+    let known = true;
+    const data: unknown = JSON.parse(out, function (this: unknown, key, value: unknown) {
+      if (key && !Array.isArray(this) && !REVIEW_KEYS.has(key)) known = false;
+      return value;
+    });
+    return known ? data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads a reviewer's answer, or why there is none. An answer or a finding that can't be read is quoted, and never counts as nothing found. */
 export function parseReviewerOutput(reviewer: string, raw: string | IncompleteAnswer): ReviewerResult {
   if (typeof raw !== "string") return { reviewer, summary: "", findings: [], unparsed: clean(raw.message) };
@@ -142,7 +190,7 @@ export function parseReviewerOutput(reviewer: string, raw: string | IncompleteAn
   try {
     data = JSON.parse(candidate);
   } catch {
-    return unreadable;
+    data = repairReviewJson(candidate);
   }
   const obj = data as { summary?: unknown; findings?: unknown } | null;
   if (!Array.isArray(obj?.findings)) return unreadable;

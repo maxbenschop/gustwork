@@ -9,7 +9,7 @@ under **Settings → Commits**.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Author name and email | Empty | Author and committer of agent commits. Empty: the code host's bot account (`<app-slug>[bot]` with its `users.noreply.github.com` address when Gustwork uses a GitHub App), otherwise `gustwork[bot] <bot@gustwork.local>`. |
-| Add Co-authored-by | On | Adds `Co-authored-by: <name> <email>` for the person who started the run (`runs.created_by`). GitHub then shows them on the commit, and keeps them after a squash merge. The email is their Gustwork account email, so it is public in a public repository; turn this off if that is a concern. |
+| Add Co-authored-by | On | Adds `Co-authored-by: <name> <email>` for the person who started the run (`runs.created_by`). GitHub then shows them on the commit, and keeps them after a squash merge. The email is GitHub's no-reply address when they linked their GitHub account and commits come from the GitHub App. Otherwise it is their Gustwork account email, which is then public in a public repository; turn this off if that is a concern. |
 | Add Signed-off-by | Off | Adds `Signed-off-by: <author>` for repositories with a DCO check. |
 | Signing key | None | **Create signing key** makes an Ed25519 SSH key. Gustwork signs every commit with it before the push. |
 

@@ -33,6 +33,7 @@ import { type CurrentUser, currentUser, denial, denialIn } from "@/lib/auth";
 import { organizationBranchPattern } from "@/lib/branches";
 import { db } from "@/lib/db";
 import { hostTerms, hostWebhookReady, workspaceHostKind } from "@/lib/code-host";
+import { githubPolls } from "@/lib/github-poll";
 import { BITBUCKET_WEBHOOK_FAILURES } from "@/lib/bitbucket-webhooks";
 import { WEBHOOK_FAILURES, type WebhookFailure } from "@/lib/gitlab-webhooks";
 import { AZURE_WEBHOOK_FAILURES } from "@/lib/azure-devops-webhooks";
@@ -493,7 +494,7 @@ async function SettingsTab({ ws, me, denied, reviewModels, reviewers, reviewersF
         </ActionForm>
       </SettingsSection>
 
-      <AutoReviewSettings ws={ws} models={reviewModels} blocked={denied} connected={await hostWebhookReady(await workspaceHostKind(ws), githubWebhookSecret)} />
+      <AutoReviewSettings ws={ws} models={reviewModels} blocked={denied} connected={await hostWebhookReady(await workspaceHostKind(ws), async () => (await githubWebhookSecret()) || (await githubPolls()))} />
 
       <CheckoutSettings ws={ws} blocked={denied} />
 

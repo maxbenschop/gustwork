@@ -9,7 +9,7 @@ const run = (over: Partial<UsageRun> & { id: string }): UsageRun => ({
   blueprint: "implement",
   model: "claude-sonnet-5-5",
   status: "succeeded",
-  prUrl: null,
+  prs: 0,
   sandboxMs: 0,
   sandboxRateUsd: null,
   startedInPeriod: true,
@@ -19,10 +19,10 @@ const calls = (runId: string | null, costUsd: number, over: Partial<UsageCalls> 
 
 describe("groupUsage", () => {
   const runs = [
-    run({ id: "r1", prUrl: "https://x/pr/1", sandboxMs: HOUR, sandboxRateUsd: 0.5 }),
+    run({ id: "r1", prs: 1, sandboxMs: HOUR, sandboxRateUsd: 0.5 }),
     run({ id: "r2", status: "failed", sandboxMs: HOUR / 2, sandboxRateUsd: 0.5, workspace: { id: "w2", name: "web" }, person: { id: "u2", name: "Bo" } }),
     // Started last month: its calls this month count, but not the run, its PR or its sandbox time.
-    run({ id: "r3", startedInPeriod: false, prUrl: "https://x/pr/3", sandboxMs: HOUR, sandboxRateUsd: 1 }),
+    run({ id: "r3", startedInPeriod: false, prs: 1, sandboxMs: HOUR, sandboxRateUsd: 1 }),
     run({ id: "r4", team: null, sandboxMs: HOUR }),
   ];
   const rows = [calls("r1", 2), calls("r1", 1, { model: "claude-haiku-5-5" }), calls("r2", 3), calls("r3", 4), calls(null, 0.25), calls("r4", 0, { unpriced: 2 })];
@@ -73,7 +73,7 @@ describe("runCost", () => {
 
 describe("usageCsv", () => {
   it("writes plain numbers and neutralises names a spreadsheet would run", () => {
-    const [g] = groupUsage([run({ id: "r1", workspace: { id: "w", name: "=HYPERLINK(\"x\")" }, prUrl: "p", sandboxMs: HOUR, sandboxRateUsd: 1 })], [calls("r1", 2)], "workspaces");
+    const [g] = groupUsage([run({ id: "r1", workspace: { id: "w", name: "=HYPERLINK(\"x\")" }, prs: 1, sandboxMs: HOUR, sandboxRateUsd: 1 })], [calls("r1", 2)], "workspaces");
     const csv = usageCsv("workspaces", [g!]).split("\r\n");
     expect(csv[0]).toMatch(/^Workspace,Runs,PRs opened,/);
     expect(csv[1]).toBe(`"'=HYPERLINK(""x"")",1,1,1000,2.0000,1.000,1.0000,3.0000,3.0000,0.0000,0`);

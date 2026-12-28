@@ -84,7 +84,7 @@ async function act(name: string, payload: unknown): Promise<Response> {
       return Response.json({ ok: true, skipped: "only people who may push to the repository can start work with a comment" });
     }
     const result = await startFromIssue(trigger, scope);
-    // Refused for want of a linked Gustwork account (gustwork#225): say so on the issue, in Gustwork's own words.
+    // Refused for want of a linked Gustwork account (gustwork#225), or because there is nothing to hand off: say so on the issue, in Gustwork's own words.
     if ("ignored" in result && result.reply) await replyOnIssue(trigger.issue, result.reply);
     return "ignored" in result ? Response.json({ ok: true, skipped: result.ignored }) : Response.json({ ok: true, ...result }, { status: 202 });
   }

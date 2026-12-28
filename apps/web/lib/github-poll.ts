@@ -67,6 +67,12 @@ export interface GitHubDelivery {
   canAdd: boolean;
 }
 
+/** Whether Gustwork asks GitHub for events itself (`pollGitHub` below), without asking GitHub anything here. */
+export async function githubPolls(): Promise<boolean> {
+  if (isHosted() || process.env.GITHUB_APP_ID || pollMinutes(process.env.GUSTWORK_GITHUB_POLL_MINUTES) === null) return false;
+  return (await db.select({ id: githubApps.id }).from(githubApps).limit(1)).length > 0;
+}
+
 /** Null: GitHub isn't connected. */
 export async function githubDeliveryMode(): Promise<GitHubDelivery | null> {
   const fixed = (on: boolean): GitHubDelivery => ({ mode: on ? "webhooks" : "none", delivered: on ? [...APP_EVENTS] : [], subscribed: on ? [...APP_EVENTS] : [], pollMinutes: null, lastDelivery: null, waiting: false, canAdd: false });

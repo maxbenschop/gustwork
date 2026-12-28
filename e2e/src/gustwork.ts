@@ -83,10 +83,10 @@ export async function expectPlanVersion(page: Page, version: number) {
   await expect(pane).toBeVisible({ timeout: 30_000 });
   // The session updates live; a reload is the fallback when the push was missed.
   await expect(async () => {
-    if (!(await pane.getByLabel("Version").locator("option", { hasText: `Version ${version}` }).count())) await page.reload();
-    await expect(pane.getByLabel("Version").locator("option", { hasText: `Version ${version}` })).toHaveCount(1);
+    if (!(await pane.getByLabel("Version", { exact: true }).locator("option", { hasText: `Version ${version}` }).count())) await page.reload();
+    await expect(pane.getByLabel("Version", { exact: true }).locator("option", { hasText: `Version ${version}` })).toHaveCount(1);
   }).toPass({ timeout: 60_000 });
-  await pane.getByLabel("Version").selectOption({ label: `Version ${version}` });
+  await pane.getByLabel("Version", { exact: true }).selectOption({ label: `Version ${version}` });
   await expect(pane.locator(".plan-doc")).toBeVisible();
 }
 

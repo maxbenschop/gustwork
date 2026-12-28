@@ -1,5 +1,5 @@
 import "server-only";
-import { authSessions, businessUnitAdmins, dropQueuedMessages, notifySession, runs, sandboxSessions, startNextTurn, takeovers, teamMembers, users } from "@gustwork/db";
+import { authSessions, businessUnitAdmins, dropQueuedMessages, messages, notifySession, runs, sandboxSessions, startNextTurn, takeovers, teamMembers, users } from "@gustwork/db";
 import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db } from "./db";
 import { enqueueRun } from "./queue";
@@ -75,6 +75,8 @@ export async function deprovision(tx: Tx, userId: string, opts: DeprovisionOptio
           .where(and(eq(runs.createdBy, userId), inArray(runs.status, ["queued", "running", "taken_over"])))
           .returning({ id: runs.id, sessionId: runs.sessionId })
       : [];
+  const told = cancelled.flatMap((r) => (r.sessionId ? [{ sessionId: r.sessionId, role: "assistant" as const, kind: "event" as const, content: `${opts.by} cancelled this run when ${target.name} was removed from the organization.`, runId: r.id }] : []));
+  if (told.length) await tx.insert(messages).values(told);
   return { sessions, cliLogins, sandboxAccess, teams, unitAdmins, cancelled, dropped, handedBack };
 }
 
@@ -95,6 +97,7 @@ export async function afterDeprovision(d: Pick<Deprovisioned, "cancelled" | "dro
   const freed = new Set(d.cancelled.flatMap((r) => (r.sessionId ? [r.sessionId] : [])));
   for (const sessionId of freed) {
     await startNextTurn(db, sessionId, enqueueRun).catch((err) => console.error("[turns] could not start the next turn", err));
+    await notifySession(db, sessionId);
   }
   for (const sessionId of new Set(d.dropped.map((m) => m.sessionId))) {
     if (!freed.has(sessionId)) await notifySession(db, sessionId);

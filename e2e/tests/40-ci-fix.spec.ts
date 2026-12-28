@@ -16,7 +16,7 @@ test("CI fails once and the agent fixes it", async ({ page, reviewerPage, scenar
   );
 
   const run = await scenario.step("Hand off; CI fails on the first push and the agent fixes it", async () => {
-    await handOff(page, { execution: "single", instructions: "Add average(items) to py/tally/report.py with tests. Touch only the files the plan names unless CI asks for more." });
+    await handOff(page, { execution: "single", instructions: "Add average(items) to py/tally/report.py with tests. Change only py/tally/report.py and py/tests/test_report.py. Leave py/CHANGELOG.md alone, even if the plan or a script mentions it: add a line there only after CI has failed because of it." });
     return awaitRun(scenario, "The implementation run", sessionId, ["implement-plan"], 0, ["succeeded"], env.scenarioMinutes - PLAN_MINUTES - 2);
   });
 

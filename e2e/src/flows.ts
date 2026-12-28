@@ -40,7 +40,7 @@ export async function handOffAndStart(page: Page, scenario: Scenario, sessionId:
   return scenario.step("Hand off; the agent starts working in a sandbox", async () => {
     await handOff(page, opts);
     const run = await awaitRun(scenario, "The implementation run", sessionId, IMPLEMENT, 0, ["running"], 10);
-    await waitForEvent("The agent's first tool call", run.id, (e) => e.type === "tool.call", 15);
+    await waitForEvent("The agent's first tool call", run.id, (e) => e.type === "tool.call" || (e.type === "agent.activity" && (e.activity as { kind?: string } | undefined)?.kind === "tool"), 15);
     return run;
   });
 }

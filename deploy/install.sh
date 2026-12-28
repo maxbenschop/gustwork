@@ -297,7 +297,9 @@ check_host() {
   [ "$by_mem" -lt "$RUNS" ] && RUNS=$by_mem
   [ "$RUNS" -lt 1 ] && RUNS=1
   [ "$RUNS" -gt 8 ] && RUNS=8
-  say "  Agents   $RUNS at a time    (GUSTWORK_WORKER_CONCURRENCY in .env)"
+  # An install that already chose a number keeps it.
+  chosen=$(env_get GUSTWORK_WORKER_CONCURRENCY)
+  say "  Agents   ${chosen:-$RUNS} at a time    (GUSTWORK_WORKER_CONCURRENCY in .env)"
 }
 
 valid_domain() {
