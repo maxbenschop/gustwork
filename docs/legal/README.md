@@ -29,8 +29,10 @@ explains it. A contributor signs by adding their entry, keyed by GitHub user
 id, to [`.github/cla/signatures.json`](../../.github/cla/signatures.json) in
 their pull request. The `CLA` workflow (`.github/workflows/cla.yml`, script
 `scripts/check-cla.mjs`) passes when the author has signed the current
-version, is an organization member or owner (`author_association`), or is a
-bot. It fails when a pull request adds, changes or removes anyone else's
+version, is an organization member or owner (`author_association`), is a bot,
+or is on the owner's list of exempted people (`EXEMPT_USERS` in the script).
+Ask an exempted person for a license before selling their work under
+commercial terms. It fails when a pull request adds, changes or removes anyone else's
 entry. It runs on `pull_request_target`, so GitHub takes the workflow and the
 script from the base branch and a pull request can't edit the check that
 judges it. It never checks out or runs the pull request's code: it reads the
