@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Contributor license agreement check for pull requests (HALL-55, CONTRIBUTING.md).
+ * Contributor license agreement check for pull requests (CONTRIBUTING.md).
  *
  * Passes when the pull request's author has signed the current CLA in .github/cla/signatures.json
- * (by GitHub user id, since logins can change), or is a member of the organization, or a bot.
+ * (by GitHub user id, since logins can change), or is a member of the organization, a bot, or
+ * someone the owner has exempted (EXEMPT_USERS below).
  * A contributor signs by adding their own entry to that file in their pull request; the check
  * prints the exact entry. It fails when the pull request adds or changes an entry for anyone other
  * than its author, so nobody can sign for someone else.
@@ -20,6 +21,15 @@ export const CLA_VERSION = "2";
 
 /** Who is covered without signing: the organization's members are bound by their own agreements. */
 const EXEMPT_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
+
+/**
+ * People the owner lets contribute without signing, by GitHub user id (logins can change). The
+ * check reads this file from the base branch, so a pull request can't add its own author. Without
+ * a signature we have no license to sell their work under commercial terms: ask them before that.
+ */
+export const EXEMPT_USERS = new Set([
+  124355223, // Yeltkat
+]);
 
 /** @typedef {{ id: number, login: string, name: string, version: string, date: string }} Signature */
 
@@ -73,6 +83,7 @@ export function checkCla(event, baseText, headText) {
 
   if (author.type === "Bot" || author.login.endsWith("[bot]")) return { ok: true, message: `${author.login} is a bot.` };
   if (EXEMPT_ASSOCIATIONS.has(pr.author_association ?? "")) return { ok: true, message: `${author.login} is a member of the organization.` };
+  if (EXEMPT_USERS.has(author.id)) return { ok: true, message: `${author.login} doesn't need to sign.` };
 
   const mine = head.find((s) => s.id === author.id);
   if (mine?.version === CLA_VERSION) return { ok: true, message: `${author.login} signed version ${CLA_VERSION} of the CLA on ${mine.date}.` };

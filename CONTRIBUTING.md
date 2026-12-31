@@ -76,7 +76,8 @@ To sign, add your entry to [`.github/cla/signatures.json`](.github/cla/signature
 in your pull request. The **CLA** check on the pull request prints the exact
 entry, with your GitHub user id; fill in your full name. The entry is public. Each person signs
 in their own pull request, and the check refuses a pull request that adds or
-changes anyone else's entry. Members of the organization and bots don't sign.
+changes anyone else's entry. Members of the organization, bots and people the
+owner has exempted (`EXEMPT_USERS` in `scripts/check-cla.mjs`) don't sign.
 
 The check looks at the author of the pull request only, so whoever opens it
 answers for every commit in it. Don't include work by someone who hasn't

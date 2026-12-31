@@ -1,7 +1,7 @@
 // Run with: node --test scripts/check-cla.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLA_VERSION, checkCla } from "./check-cla.mjs";
+import { CLA_VERSION, EXEMPT_USERS, checkCla } from "./check-cla.mjs";
 
 const ada = { id: 101, login: "ada", type: "User" };
 const event = (user = ada, author_association = "FIRST_TIME_CONTRIBUTOR") => ({ pull_request: { user, author_association } });
@@ -47,6 +47,12 @@ test("lets members, owners and bots through without signing", () => {
   assert.equal(checkCla(event(ada, "OWNER"), null, null).ok, true);
   assert.equal(checkCla(event({ id: 9, login: "dependabot[bot]", type: "Bot" }), null, null).ok, true);
   assert.equal(checkCla(event(ada, "COLLABORATOR"), null, null).ok, false, "a collaborator may be an outsider");
+});
+
+test("lets a person the owner exempted through, by id only", () => {
+  const [id] = EXEMPT_USERS;
+  assert.equal(checkCla(event({ id, login: "renamed", type: "User" }), null, null).ok, true);
+  assert.equal(checkCla(event({ id, login: "renamed", type: "User" }), file(), file(sig(202, "grace"))).ok, false, "but not to sign for someone else");
 });
 
 test("fails on a malformed signatures file", () => {
