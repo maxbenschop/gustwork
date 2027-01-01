@@ -17,7 +17,8 @@ import { workDenial, workspaceForPage, workspacePeople } from "@/lib/access";
 import { currentUser, denial } from "@/lib/auth";
 import { codeHostKinds, hostTerms, listTerms, workspaceHosts } from "@/lib/code-host";
 import { db } from "@/lib/db";
-import { blueprintLabel } from "@/lib/labels";
+import { fixRoundLine } from "@/lib/fix-round";
+import { blueprintLabel, isLive } from "@/lib/labels";
 import { runStages } from "@/lib/run-progress";
 import { loadInbox, slaMs, VIEWS, type InboxItem, type View } from "@/lib/reviews";
 import { duration } from "@/lib/time";
@@ -492,6 +493,7 @@ async function Panel({ item, stack: siblings, me, closeHref, noReview }: { item:
             </span>
           )}
         </h3>
+        {item.aiFixRound && <p className="muted">{fixRoundLine(item.aiFixRound, !!run && isLive(run.status))}</p>}
         {item.aiReview ? (
           <div className="prose ai-review">
             <ReactMarkdown>{item.aiReview}</ReactMarkdown>

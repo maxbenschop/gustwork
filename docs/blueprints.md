@@ -103,6 +103,35 @@ have one), whether blocking findings request changes (off by default), which
 findings get a line comment (**Post line comments for**) and how many line
 comments one review posts (**Line comments per review**).
 
+### Fixing blocking findings once
+
+Workspace settings, **Ready for review**: "Fix blocking findings once before asking for
+review" (gustwork#16), off by default. When the review of a pull request **this run opened**
+has blocking findings, its agent gets one attempt at them (`fixBlocking` in
+`packages/core/src/engine.ts`), in the same sandbox, in a `review` step and for every pull
+request of a `stack` step:
+
+1. The agent gets the findings (`prompts/agents/fix-findings.md`), fenced as untrusted. It
+   answers each one, and the answer is posted in the finding's thread. A finding without a
+   thread has its answer in the run's log.
+2. Local checks run and the fix is pushed as new commits, never with a force-push.
+3. CI runs again, with the rounds of the step and the workspace's cap on CI fixes. A single
+   pull request takes its CI options from the `ci_loop` step before the review.
+4. Gustwork reviews the new commits and asks about every finding of the round, whatever file
+   the fix is in, as in the follow-up below.
+
+What is blocking then is the new findings **plus the earlier ones not confirmed fixed**. A
+review of only the new commits says nothing about the code before them, so an unfixed finding
+would otherwise count as none. When the follow-up fails or can't be read, all of them are
+open. There is never a second round: the pull request stays a draft for a person.
+
+- Only `blocking` findings start a round. None starts when CI was left failing, when the
+  review is incomplete, or when a budget that blocks is used up; the run's log says so.
+- An agent that disagrees changes nothing and says why. Then nothing is pushed, CI doesn't run
+  again, and the finding stays open.
+- In a stack the round finishes before the next step starts, which builds on the fixed code.
+- A pull request the run didn't open is never changed.
+
 ### Follow-up on earlier findings
 
 An automatic review after a push covers only the new commits, or the whole pull
@@ -665,6 +694,7 @@ Gustwork's review has no blocking findings" on, a `stack` step marks each pull r
 its CI passed and its review found nothing blocking, and a single pull request is marked ready
 after the later of its `ci_loop` and `review` steps. It needs both in the same run: a pull request
 whose CI wasn't waited for, didn't test it or was left failing, or a blueprint with no reviewers,
-leaves it a draft.
+leaves it a draft. Where the agent fixes blocking findings once (see
+[Fixing blocking findings once](#fixing-blocking-findings-once)), what is left after that counts.
 See "Marking a change ready for review" in [code-hosts.md](code-hosts.md).
 

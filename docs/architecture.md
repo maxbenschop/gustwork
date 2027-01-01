@@ -163,7 +163,11 @@ Gustwork teams by the slug of their name; `@login` matches a person's GitHub
 username (set under Review settings on the Reviews page); emails match
 emails. `review.posted` attaches the AI review's findings (nits left out). An
 incomplete review leaves their number unknown, which the inbox shows and counts
-as a risk.
+as a risk. In a workspace that lets the agent fix blocking findings once
+(docs/blueprints.md, "Fixing blocking findings once"), `fix_round.started` and
+`fix_round.finished` say what the agent got and what is left (`recordFixRound`):
+the number left becomes the PR's number of blocking findings, because a review of
+the fix that finds nothing new posts nothing. A later review clears the round.
 A worker job (`gustwork-review-sync`) asks GitHub every minute for the state of
 up to 100 open PRs, oldest-synced first, so approvals, pushes after approval,
 merges and closes show up within about a minute. A host that allows few
@@ -331,6 +335,12 @@ Runs can take hours, so the worker keeps them durable:
   Its agent is told how the last run ended. Where the base moved on meanwhile,
   the copy is merged in and the agent settles the conflicts. A cancelled run
   pushes and keeps nothing.
+- **Fix rounds** (gustwork#16). The one attempt at a review's blocking findings is saved in
+  the checkpoint (`fixRound`: the findings and the commit they are about) before the
+  agent starts. A resumed run that finds the branch past that commit doesn't run
+  the agent again: it goes on with CI and the review of the fix. Otherwise nothing
+  was pushed, and the agent starts the same round over. Either way the saved
+  findings count until they are confirmed fixed.
 - **Stacks.** A stack step saves each PR's state in the checkpoint as PRs open
   and finish. A resumed run keeps the finished PRs, reuses the opened ones, and
   starts at the first PR that isn't done. When that PR was already pushed and

@@ -101,5 +101,5 @@ export function runStage({ blueprint, use, stepKind, stackState }: RunPosition):
   }
 }
 
-/** "Running, step 3 of 4: CI": what screen readers hear for the stage ticks. */
-export const stageAccessibleName = (stage: RunStage) => `Running, step ${stage + 1} of ${RUN_STAGES.length}: ${RUN_STAGES[stage]}`;
+/** "Running, step 3 of 4: CI": what screen readers hear for the stage ticks. `doing` says more than the stage's name. */
+export const stageAccessibleName = (stage: RunStage, doing?: string) => `Running, step ${stage + 1} of ${RUN_STAGES.length}: ${doing ?? RUN_STAGES[stage]}`;

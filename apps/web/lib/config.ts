@@ -236,6 +236,8 @@ async function loadState(q: Reader, organizationId: string, hosts: readonly Code
           requestChanges: !!w.review.requestChanges,
           minSeverity: limits.minSeverity,
           maxComments: limits.maxComments,
+          fixFindings: w.fixFindings,
+          readyWhenGreen: w.readyWhenGreen,
         };
       }),
   };
@@ -904,6 +906,8 @@ async function execute(tx: Tx, actor: CurrentUser, desired: Config, plan: Config
       autoReviewDrafts: w.autoReviewDrafts,
       autoReviewBots: w.autoReviewBots,
       review: { reviewers: w.reviewers, requestChanges: w.requestChanges, minSeverity: w.minSeverity, maxComments: w.maxComments },
+      fixFindings: w.fixFindings,
+      readyWhenGreen: w.readyWhenGreen,
     };
     if (c.action === "create") {
       const [made] = await tx

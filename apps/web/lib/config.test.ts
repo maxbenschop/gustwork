@@ -379,7 +379,7 @@ ownershipRules:
   - { name: risk, match: acme/risk-*, team: Risk }
 workspaces:
   - { name: payments-api, repo: acme/payments-api, team: Payments, requiredApprovals: 2, reviewers: [security] }
-  - { name: docs, repo: acme/docs, baseBranch: trunk }
+  - { name: docs, repo: acme/docs, baseBranch: trunk, fixFindings: true, readyWhenGreen: true }
 `;
     let hooli: Actor;
     const rows = () => system.select().from(s.workspaces).where(eq(s.workspaces.organizationId, hooli.organizationId));
@@ -395,7 +395,8 @@ workspaces:
       expect(summarizeConfigPlan(plan)).toBe("5 to create, 0 to update, 0 to delete");
       const ws = await rows();
       expect(ws.find((w) => w.name === "payments-api")).toMatchObject({ repo: "acme/payments-api", teamId: await teamId("Payments"), requiredApprovals: 2, review: { reviewers: ["security"] }, createdBy: hooli.id, managedByRule: null });
-      expect(ws.find((w) => w.name === "docs")).toMatchObject({ baseBranch: "trunk", teamId: null, requiredApprovals: null });
+      expect(ws.find((w) => w.name === "docs")).toMatchObject({ baseBranch: "trunk", teamId: null, requiredApprovals: null, fixFindings: true, readyWhenGreen: true });
+      expect(ws.find((w) => w.name === "payments-api")).toMatchObject({ fixFindings: false, readyWhenGreen: false });
       expect(state.synced.sort()).toEqual(ws.map((w) => w.id).sort());
       const [rule] = await system.select().from(s.ownershipRules).where(eq(s.ownershipRules.organizationId, hooli.organizationId));
       expect(rule).toMatchObject({ name: "risk", pattern: "acme/risk-*", teamId: await teamId("Risk") });

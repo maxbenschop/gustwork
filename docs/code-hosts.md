@@ -577,7 +577,10 @@ without anyone opening the code host:
   expected format has given no verdict), or that has a blocking finding stays a
   draft, and the run's log says why. That includes every change of a repository
   whose workflows leave out drafts: mark it ready by hand, or let them run for
-  drafts too. A host that refuses doesn't fail the run.
+  drafts too. A host that refuses doesn't fail the run. With "Fix blocking
+  findings once before asking for review" on, the agent first gets one attempt at
+  the blocking findings, and what is left after it counts here. See "Fixing
+  blocking findings once" in [blueprints.md](blueprints.md).
 
 Either way the audit log gets one `pull_request.marked_ready` event, under the
 person who pressed the button or under the system for a run, and the reviewers

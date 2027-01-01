@@ -460,6 +460,11 @@ export const workspaces = pgTable("workspaces", {
    */
   readyWhenGreen: boolean("ready_when_green").notNull().default(false),
   /**
+   * The agent gets one attempt at the blocking findings of Gustwork's review of a pull request its run
+   * opened (gustwork#16). Off: they are left for a person.
+   */
+  fixFindings: boolean("fix_findings").notNull().default(false),
+  /**
    * "Open agent pull requests awaiting review" (gustwork#214, review-cap.ts): at most this many agent
    * pull requests (a stack counts once) open and not approved, with hand-offs still opening theirs.
    * A hand-off over it waits until one merges, closes or is approved. Null: off.
@@ -1037,6 +1042,8 @@ type RunCheckpoint = {
   prs: { number: number; url: string }[];
   /** A stack step in progress: each PR's state (`StackItem` in @gustwork/core). */
   stack?: Record<string, unknown>[];
+  /** The fix round the run started last (`FixRound` in @gustwork/core). */
+  fixRound?: { pr: number; before: string; commit?: string | null; findings: object[] };
 };
 
 export const runs = pgTable("runs", {
@@ -2019,6 +2026,9 @@ export const chargebackRuns = pgTable(
 );
 export const PR_REVIEW_STATES = ["open", "approved", "changes_requested", "merged", "closed"] as const;
 
+/** A fix round: how many blocking findings the agent got and, once it is over, how many were fixed and how many are left. */
+export type AiFixRound = { findings: number; fixed?: number; left?: number };
+
 /**
  * Pull requests agents opened, for the review inbox. The worker writes a row when a run
  * opens a PR (with its size, files and code owners), routes it to a reviewer, and keeps
@@ -2072,6 +2082,8 @@ export const pullRequests = pgTable(
     aiFindings: integer("ai_findings"),
     aiBlocking: integer("ai_blocking"),
     aiReview: text("ai_review"),
+    /** The run's one attempt at that review's blocking findings (gustwork#16). Null: none, or a later review came after it. */
+    aiFixRound: jsonb("ai_fix_round").$type<AiFixRound>(),
     snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
     firstReviewedAt: timestamp("first_reviewed_at", { withTimezone: true }),
     /** Last GitHub sync failure, shown on the inbox; null when the last sync worked. */

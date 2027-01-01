@@ -150,7 +150,7 @@ const reviewer = z.strictObject({
 
 /**
  * A workspace (gustwork#218): one repository, its base branch, the team that owns it, its plan
- * approval rule and its review settings. What hangs off a workspace (docs sources, Slack channels,
+ * approval rule, its review settings and what a run does before it asks for a review. What hangs off a workspace (docs sources, Slack channels,
  * issue tracker projects, commit identity) stays in the web app. Workspaces an ownership rule
  * manages are not in this section: they follow their rule.
  */
@@ -176,6 +176,10 @@ const workspace = z.strictObject({
   requestChanges: z.boolean().default(false),
   minSeverity: z.enum(SEVERITIES as ["blocking", "should_fix", "nit"]).default(REVIEW_DEFAULTS.minSeverity),
   maxComments: z.number().int().min(0).max(MAX_REVIEW_COMMENTS).default(REVIEW_DEFAULTS.maxComments),
+  /** "Ready for review": the agent gets one attempt at the blocking findings of the review of its own pull request. */
+  fixFindings: z.boolean().default(false),
+  /** "Ready for review": the run marks its pull request ready once CI passed and the review has nothing blocking. */
+  readyWhenGreen: z.boolean().default(false),
 });
 
 /**

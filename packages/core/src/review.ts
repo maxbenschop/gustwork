@@ -312,6 +312,11 @@ interface Listed {
   quiet?: boolean;
 }
 
+/** A blocking finding with the fingerprint its comment on the pull request carries: what a fix round works on. */
+export interface BlockingFinding extends Finding {
+  fingerprint: string;
+}
+
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -374,9 +379,7 @@ export function planReview(results: ReviewerResult[], diff: string, earlier: str
   for (const group of groups.values()) {
     const merged = dedupe(group).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
     const fileLines = lines.get(merged[0]!.file)!;
-    // The code around the line, not its number, so the fingerprint survives edits above it.
-    const context = [merged[0]!.line - 1, merged[0]!.line, merged[0]!.line + 1].map((n) => fileLines.get(n)?.trim() ?? "").join("\n");
-    const fingerprint = hash(`${merged[0]!.file}\n${context}`);
+    const fingerprint = lineFingerprint(merged[0]!, fileLines);
     // After a quiet listing, only what is worse than it is still new.
     const findings = merged.filter((f) => !said(fingerprint, f.severity));
     alreadyPosted += merged.length - findings.length;
@@ -474,6 +477,31 @@ function commentBody(findings: Finding[], rangeMatches: boolean, fingerprint: st
 /** A finding outside the diff has no code around it to recognise it by: its file, line and title stand in. */
 const outsideFingerprint = (f: Finding) => hash(`${f.file}\n${f.line}\n${norm(f.title)}`);
 
+/** Of a finding on a line of the diff: the code around the line, not its number, so it survives edits above it. */
+const lineFingerprint = (f: Finding, fileLines: ReadonlyMap<number, string>) => hash(`${f.file}\n${[f.line - 1, f.line, f.line + 1].map((n) => fileLines.get(n)?.trim() ?? "").join("\n")}`);
+
+/** The blocking findings of a review of `diff`, each as often as reviewers reported it: how the review itself counts them. */
+export function blockingFindings(results: readonly ReviewerResult[], diff: string): BlockingFinding[] {
+  const lines = commentableLines(diff);
+  return results
+    .flatMap((r) => r.findings)
+    .filter((f) => f.severity === "blocking")
+    .map((f) => {
+      const fileLines = lines.get(f.file);
+      return { ...f, fingerprint: fileLines?.has(f.line) ? lineFingerprint(f, fileLines) : outsideFingerprint(f) };
+    });
+}
+
+/** The blocking findings as the agent of a fix round reads them, numbered from 1: the number is what it answers with. The caller fences the result. */
+export function renderBlockingFindings(findings: readonly BlockingFinding[]): string {
+  return findings
+    .map((f, i) => {
+      const head = `Finding ${i + 1}, on ${f.file}:${f.line}${f.endLine ? `-${f.endLine}` : ""}, by the ${f.reviewer} reviewer:\n${f.title}`;
+      return [head, f.explanation, f.suggestion === undefined ? "" : `Suggested change:\n${f.suggestion}`].filter(Boolean).join("\n");
+    })
+    .join("\n\n");
+}
+
 function listItem({ finding: f, fingerprint, quiet }: Listed): string {
   const explanation = f.explanation ? ` ${f.explanation.replace(/\s*\n\s*/g, " ")}` : "";
   const marker = quiet ? `<!-- gustwork:listed ${fingerprint} ${f.severity} -->` : `<!-- gustwork:finding ${fingerprint} -->`;
@@ -530,7 +558,7 @@ export const FIXED_MARKER = "<!-- gustwork:fixed -->";
  */
 export const RESOLVE_PENDING_MARKER = "<!-- gustwork:resolve-pending -->";
 /** Earlier findings one re-review asks about, so a long pull request can't fill the prompt. */
-export const FOLLOW_UP_LIMITS = { findings: 30, text: 1500 } as const;
+export const FOLLOW_UP_LIMITS = { findings: 30, text: 1500, blockingText: 6000 } as const;
 
 /** For each file a diff changes, the line ranges of its hunks (changed lines and the context around them), on either side. */
 export function touchedRanges(diff: string): Map<string, [number, number][]> {
@@ -577,6 +605,34 @@ export function findingsToFollowUp(threads: readonly ReviewThread[], diff: strin
   return [...candidates.filter(inHunk), ...candidates.filter((t) => !inHunk(t))].slice(0, FOLLOW_UP_LIMITS.findings);
 }
 
+/** One finding the follow-up asks about. `thread`: where the answer goes. `fingerprint`: the blocking findings of a fix round it stands for. */
+export interface FollowUpItem {
+  path: string | null;
+  line: number | null;
+  body: string;
+  thread?: ReviewThread;
+  fingerprint?: string;
+}
+
+/**
+ * What a fix round asks about after its push: each of its blocking findings, whatever file the fix is
+ * in, and also one that has no thread (it is outside the diff, or the host refused line comments).
+ * Findings on the same line share a thread, which counts as fixed only when everything in it is.
+ */
+export function roundToFollowUp(findings: readonly BlockingFinding[], threads: readonly ReviewThread[]): FollowUpItem[] {
+  return [...new Set(findings.map((f) => f.fingerprint))].map((fingerprint) => {
+    const group = findings.filter((f) => f.fingerprint === fingerprint);
+    const thread = findingThread(fingerprint, threads);
+    // The thread may be an earlier review's about the same line: what this review said there is asked about too.
+    const said = group.filter((f) => !thread?.body.includes(f.title)).map((f) => [f.title, f.explanation].filter(Boolean).join("\n"));
+    return { path: group[0]!.file, line: group[0]!.line, body: [...new Set([...said, ...(thread ? [thread.body] : [])])].join("\n\n"), fingerprint, ...(thread ? { thread } : {}) };
+  });
+}
+
+/** The open thread Gustwork started for a finding, if the host has one. */
+export const findingThread = (fingerprint: string, threads: readonly ReviewThread[]): ReviewThread | undefined =>
+  threads.find((t) => openFinding(t) && !saidFixed(t) && postedFingerprints([t.body]).has(fingerprint));
+
 /**
  * Findings already answered as fixed whose thread the host did not resolve then (`RESOLVE_PENDING_MARKER`):
  * the resolve is tried again. Only while that answer is the last word in the thread: once a person
@@ -603,12 +659,14 @@ Answer with one JSON object in a \`\`\`json code block and nothing else:
 - None fixed: return "fixed": [].`;
 
 /** What the follow-up question shows the model: the findings, numbered from 1, and the diff of the new commits. */
-export function followUpUser(findings: readonly ReviewThread[], diff: string): string {
+export function followUpUser(findings: readonly FollowUpItem[], diff: string): string {
   const list = findings
     .map((t, i) => {
       const text = t.body.replace(/<!--[\s\S]*?-->/g, "").trim();
+      // A blocking finding of a fix round decides whether the change stays a draft: it gets more room.
+      const max = t.fingerprint ? FOLLOW_UP_LIMITS.blockingText : FOLLOW_UP_LIMITS.text;
       // The line is where the finding was posted; the code may sit elsewhere by now.
-      return `Finding ${i + 1}, on ${t.path}${t.line ? ` (line ${t.line} when it was posted)` : ""}:\n${text.length > FOLLOW_UP_LIMITS.text ? `${text.slice(0, FOLLOW_UP_LIMITS.text)}\n[cut short]` : text}`;
+      return `Finding ${i + 1}, on ${t.path}${t.line ? ` (line ${t.line} when it was posted)` : ""}:\n${text.length > max ? `${text.slice(0, max)}\n[cut short]` : text}`;
     })
     .join("\n\n");
   return `Findings from the earlier review:\n${fence("findings", list)}\n\nDiff of the commits pushed since:\n${fence("diff", diff)}`;

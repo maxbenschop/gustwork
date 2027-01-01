@@ -123,11 +123,14 @@ export function renderThreads(threads: readonly ReviewThread[]): string {
     .join("\n\n");
 }
 
-/** Where the agent writes its answers: a JSON list of `{ "thread": <number>, "reply": "<text>" }`, and one `{ "summary": "<text>" }`. */
+/**
+ * Where the agent writes its answers: a JSON list of `{ "thread": <number>, "reply": "<text>" }`, and one `{ "summary": "<text>" }`.
+ * In a fix round (`renderBlockingFindings`) it answers findings instead: `{ "finding": <number>, "reply": "<text>" }`.
+ */
 export const REPLIES_FILE = ".gustwork/replies.json";
 
 /**
- * The agent's answers by thread number (1-based, as `renderThreads` numbered them). Anything
+ * The agent's answers by thread or finding number (1-based, as it was shown them). Anything
  * that isn't shaped as asked is left out: a thread without an answer gets a default one.
  */
 export function parseReplies(text: string, count: number): Map<number, string> {
@@ -141,8 +144,9 @@ export function parseReplies(text: string, count: number): Map<number, string> {
   if (!Array.isArray(data)) return out;
   for (const item of data) {
     if (!item || typeof item !== "object") continue;
-    const { thread, reply } = item as { thread?: unknown; reply?: unknown };
-    const n = typeof thread === "string" ? Number(thread) : thread;
+    const { thread, finding, reply } = item as { thread?: unknown; finding?: unknown; reply?: unknown };
+    const number = thread ?? finding;
+    const n = typeof number === "string" ? Number(number) : number;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > count) continue;
     if (typeof reply !== "string" || !reply.trim()) continue;
     out.set(n, reply.trim().slice(0, FEEDBACK_LIMITS.reply));

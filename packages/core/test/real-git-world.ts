@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  FOLLOW_UP_SYSTEM,
   loadBlueprints,
   PullRequestExists,
   QUESTION_FILE,
@@ -231,6 +232,11 @@ export interface RunOptions {
   halt?: EngineDeps["halt"];
   /** Where the sandbox clones from. Default: the remote. */
   origin?: Origin;
+  /** What the follow-up on earlier findings answers. Default: none of them is fixed. */
+  followUp?: (question: string) => string;
+  /** Loads prompts. Default: the reference itself, e.g. "@agents/fix-ci.md". */
+  prompts?: EngineDeps["prompts"];
+  budgetGate?: EngineDeps["budgetGate"];
 }
 
 /** A reviewer's answer with one finding on line 1 of each of `files`. */
@@ -446,12 +452,14 @@ export class RealGitWorld {
       forge,
       tools: { open: async () => ({ servers: [], pending: () => [], close: () => {} }) },
       chat: {
-        complete: async ({ user }) => {
+        complete: async ({ system, user }) => {
+          if (system.startsWith(FOLLOW_UP_SYSTEM)) return o.followUp ? o.followUp(user) : '{"fixed": []}';
           asked.push(user);
           return o.review ? o.review(user) : findingsOn(filesIn(user));
         },
       },
-      prompts: async (ref) => ref,
+      prompts: o.prompts ?? (async (ref) => ref),
+      budgetGate: o.budgetGate,
       clock: o.clock ?? { sleep: async () => {}, now: () => 0 },
       halt: o.halt,
       signCommit: o.signCommit,

@@ -465,7 +465,7 @@ export const AUDIT_ACTIONS = {
   "workspace.ci_changed": { category: "settings", label: "CI settings changed", sentence: (c: Ctx) => `Changed how runs wait for CI in ${c.target}` },
   "workspace.checkout_changed": { category: "settings", label: "Checkout settings changed", sentence: (c: Ctx) => `Changed which directories and submodules runs check out in ${c.target}` },
   "workspace.repositories_changed": { category: "settings", label: "Repository settings changed", sentence: (c: Ctx) => `Changed which other repositories plans may change, or the fork runs push to, in ${c.target}` },
-  "workspace.ready_changed": { category: "settings", label: "Ready for review settings changed", sentence: (c: Ctx) => `Changed when agent pull requests are marked ready for review in ${c.target}` },
+  "workspace.ready_changed": { category: "settings", label: "Ready for review settings changed", sentence: (c: Ctx) => `Changed how agent pull requests get ready for review in ${c.target}` },
   "workspace.review_cap_changed": {
     category: "settings",
     label: "Review cap changed",

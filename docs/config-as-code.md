@@ -96,6 +96,8 @@ workspaces:
     requestChanges: false
     minSeverity: should_fix          # blocking, should_fix or nit
     maxComments: 10
+    fixFindings: false               # the agent fixes blocking findings once before anyone is asked to look
+    readyWhenGreen: false            # mark ready when CI passes and the review has nothing blocking
 ```
 
 - **Names identify things.** Objects are matched by name (a budget by what it

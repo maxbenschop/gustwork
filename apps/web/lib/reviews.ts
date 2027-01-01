@@ -15,7 +15,7 @@ import {
   type Risk,
   type RouteReason,
 } from "@gustwork/core";
-import { pullRequests, READY_REQUEST_STALE_MS, runs, teamMembers, users } from "@gustwork/db";
+import { pullRequests, type AiFixRound, READY_REQUEST_STALE_MS, runs, teamMembers, users } from "@gustwork/db";
 import { and, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { cache } from "react";
 import { inVisibleWorkspaces } from "./access";
@@ -67,6 +67,8 @@ export interface InboxItem {
   aiFindings: number | null;
   aiBlocking: number | null;
   aiReview: string | null;
+  /** The run's one attempt at the review's blocking findings (gustwork#16). Null: none. */
+  aiFixRound: AiFixRound | null;
   stack: { position: number; total: number; next: boolean; blocking: number };
   waitingMs: number;
   overSla: boolean;
@@ -138,6 +140,7 @@ export const loadInbox = cache(async (me: CurrentUser) => {
       aiFindings: r.aiFindings,
       aiBlocking: r.aiBlocking,
       aiReview: r.aiReview,
+      aiFixRound: r.aiFixRound,
       stack: { position: r.stackPosition, total: r.stackTotal, ...stack },
       waitingMs,
       overSla: needsReview(status) && waitingMs > sla,

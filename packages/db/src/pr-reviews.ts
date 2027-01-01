@@ -4,7 +4,7 @@
  * Used by the worker (new PRs, GitHub sync) and the web app (reassign, away).
  */
 import { auditEvent, can, checkWorkspaceAccess, resolveRole, routeReview, SYSTEM_ACTOR, type AuditActor, type BuiltinRole, type Forge, type PullRequestStatus, type ReviewersRequested, type OwnerShare, type Route, type RoutingPerson, type RoutingTeam } from "@gustwork/core";
-import { and, count, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { guestsOf } from "./guests";
 import { auditEvents, pullRequests, roles, runs, teamMembers, teams, users, workspaces } from "./schema";
@@ -248,6 +248,26 @@ export async function recordAiReview(db: Db, runId: string, review: { number: nu
   if (!run) return;
   await db
     .update(pullRequests)
-    .set({ aiFindings: review.incomplete ? null : review.findings, aiBlocking: review.blocking, aiReview: review.body })
+    // A fix round belongs to the review it answers. The run's own review of its fix is followed by `recordFixRound`.
+    .set({ aiFindings: review.incomplete ? null : review.findings, aiBlocking: review.blocking, aiReview: review.body, aiFixRound: null })
     .where(and(eq(pullRequests.repo, run.repo), eq(pullRequests.number, review.number)));
+}
+
+/**
+ * The run's agent started on the blocking findings of its PR's AI review, or is done with them
+ * (gustwork#16). Once done, what is left is what the PR's blocking findings are: a review of the fix
+ * that found nothing new is not posted, so it changes no numbers itself.
+ */
+export async function recordFixRound(db: Db, runId: string, round: { number: number; findings: number; fixed?: number; left?: number }): Promise<void> {
+  const [run] = await db.select({ repo: workspaces.repo }).from(runs).innerJoin(workspaces, eq(runs.workspaceId, workspaces.id)).where(eq(runs.id, runId));
+  if (!run) return;
+  const { findings, fixed, left } = round;
+  await db
+    .update(pullRequests)
+    .set({
+      aiFixRound: left === undefined ? { findings } : { findings, fixed, left },
+      // Still unknown (null) after a review that couldn't be read.
+      ...(left === undefined ? {} : { aiBlocking: left, aiFindings: sql`${pullRequests.aiFindings} - coalesce(${pullRequests.aiBlocking}, 0) + ${left}::int` }),
+    })
+    .where(and(eq(pullRequests.repo, run.repo), eq(pullRequests.number, round.number)));
 }

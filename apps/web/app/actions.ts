@@ -904,12 +904,18 @@ export async function setRepositorySettings(workspaceId: string, fd: FormData) {
   });
 }
 
-/** Whether runs mark their own draft pull requests ready once CI passed and Gustwork's review has no blocking findings (gustwork#204). */
+/**
+ * What a run does with its own draft pull request before a person is asked to look: fix blocking findings
+ * once (gustwork#16), and mark it ready once CI passed and Gustwork's review has none (gustwork#204).
+ */
 export async function setReadySettings(workspaceId: string, fd: FormData) {
   return attempt(async () => {
     const { actor, ws } = await managedWorkspace(workspaceId);
-    const next = { readyWhenGreen: fd.has("whenGreen") };
-    const show = (r: typeof next) => ({ "Mark ready when CI passes and the review has no blocking findings": r.readyWhenGreen ? "On" : "Off" });
+    const next = { fixFindings: fd.has("fixFindings"), readyWhenGreen: fd.has("whenGreen") };
+    const show = (r: typeof next) => ({
+      "Fix blocking findings once before asking for review": r.fixFindings ? "On" : "Off",
+      "Mark ready when CI passes and the review has no blocking findings": r.readyWhenGreen ? "On" : "Off",
+    });
     const changes = diffFields(show(ws), show(next));
     await withAudit(
       actor,

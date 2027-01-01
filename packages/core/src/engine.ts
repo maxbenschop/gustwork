@@ -6,7 +6,7 @@ import { PullRequestExists, RepoUnreachable } from "./ports";
 import { WHOLE_OUTPUT_BYTES } from "./output";
 import { CI_CONFIG_PATHSPECS, DEFAULT_CI_SETTINGS, describeIgnored, ignoresCheck, isHostCiConfig, NO_CI_GRACE_MINUTES, OTHER_CI_GRACE_MINUTES, REQUIRED_CHECK_GRACE_MINUTES, type CiSettings, type IgnoredCheck } from "./ci";
 import type { ChatModel, CiOutcome, CiStatus, IssueRef, Clock, DocsSearch, ExecResult, Forge, Handback, Harness, Mergeable, ModelAccess, Origin, ReviewThread, RunEvent, Sandbox, SandboxProvider, StackItem, StackState, TakeoverControl, TestMapStore, ToolGateway, UncheckedOutcome } from "./ports";
-import type { Checkpoint, Wip } from "./recovery";
+import type { Checkpoint, FixRound, Wip } from "./recovery";
 import { formatLimit, goOnWith, keptCopyNote, stepsToSkip, usableWip } from "./recovery";
 import { baseBranchNote } from "./base-branch";
 import { changeNote, forkStackProblem, type RelatedChange } from "./change";
@@ -19,19 +19,26 @@ import { defaultReply, FEEDBACK_LIMITS, parseReplies, parseSummary, pendingThrea
 import { ipAllowListRefusal } from "./ip-allow-list";
 import { collectRules, renderRules, RULE_PATHSPECS } from "./rules";
 import {
+  blockingFindings,
   findingsToFollowUp,
+  findingThread,
   fixedReply,
   foldComments,
+  FOLLOW_UP_LIMITS,
   FOLLOW_UP_SYSTEM,
   followUpUser,
   incompleteAnswer,
   parseFollowUp,
   parseReviewerOutput,
   planReview,
+  renderBlockingFindings,
   renderReviewMessage,
   REVIEW_FORMAT,
   reviewLimits,
+  roundToFollowUp,
   threadsToResolve,
+  type BlockingFinding,
+  type FollowUpItem,
   type ReviewConfig,
   type ReviewerResult,
 } from "./review";
@@ -154,6 +161,12 @@ export interface RunInputs {
    * (gustwork#204). Unset: every change stays a draft until a person marks it ready.
    */
   readyWhenGreen?: boolean;
+  /**
+   * The workspace's "Fix blocking findings once before asking for review" (gustwork#16): blocking
+   * findings of Gustwork's review of a change this run opened go back to its agent, once. Unset: they
+   * are left for a person.
+   */
+  fixFindings?: boolean;
   /**
    * How a restack moves the open pull requests above a merged one (gustwork#205): `rebase` and
    * force-push, or `merge` the new base in and push a fast-forward. Unset: `rebase`.
@@ -1457,8 +1470,12 @@ export async function runBlueprint(
   /** CI fix pushes this run made, across every PR of a stack: what the workspace's cap counts. */
   let ciFixes = 0;
   /** What CI and Gustwork's own review said about each change, in this run: what `markReadyWhenGreen` goes by. */
-  /** `blocking` is set only when every reviewer's answer could be read; `unread` when one or more couldn't. */
-  type Verdict = { ci?: CiOutcome; blocking?: number; unread?: boolean };
+  /**
+   * `blocking` is set only when every reviewer's answer could be read; `unread` when one or more couldn't.
+   * `found`: the blocking findings of the latest review. `open`: what is left after a fix round, its own
+   * findings (`earlier`) and new ones in the fix (`fresh`).
+   */
+  type Verdict = { ci?: CiOutcome; blocking?: number; unread?: boolean; found?: BlockingFinding[]; open?: { earlier: number; fresh: number } };
   const verdicts = new Map<number, Verdict>();
   const verdict = (change: number, v: Verdict) => verdicts.set(change, { ...verdicts.get(change), ...v });
   const ciResult = (step: string, outcome: CiOutcome, change?: { pr: number }, ignored?: IgnoredCheck[]) => {
@@ -1789,25 +1806,30 @@ export async function runBlueprint(
    * words and, where the host can, its thread is resolved. Only threads Gustwork started are read
    * (`own`): a thread a person opened is never answered or resolved here. Nothing in it fails the
    * review: a finding that could not be followed up on stays open, as before. Resolves with how
-   * many findings were marked fixed.
+   * many findings were marked fixed (`unmarked`: fixed without a thread to say so in), and with the fingerprints of the fixed ones among `round`'s:
+   * the blocking findings of a fix round, asked about wherever they are and first. `roundOnly`
+   * leaves every other finding alone.
    */
-  const followUp = async (step: string, pr: number, diff: string, head: string | undefined): Promise<number> => {
+  const followUp = async (step: string, pr: number, diff: string, head: string | undefined, round: readonly BlockingFinding[] = [], roundOnly = false): Promise<FollowedUp> => {
+    const none = NOT_FOLLOWED_UP;
     const problem = async (what: string, err: unknown) => {
       live(); // a stopped run stops here too
       await emit({ type: "log", step, message: `${what}: ${clip(redact(err instanceof Error ? err.message : String(err)), 300)}` });
     };
     const resolve = deps.forge.resolvesThreads && deps.forge.resolveThread ? deps.forge.resolveThread.bind(deps.forge) : undefined;
-    const where = (t: ReviewThread) => `${t.path}${t.line ? `:${t.line}` : ""}`;
-    let open: ReviewThread[];
-    let unresolved: ReviewThread[];
+    const where = (t: Pick<ReviewThread, "path" | "line">) => `${t.path}${t.line ? `:${t.line}` : ""}`;
+    let threads: ReviewThread[] = [];
     try {
-      const threads = await deps.forge.reviewThreads({ repo: inputs.repo, pr, own: true });
-      open = findingsToFollowUp(threads, diff);
-      unresolved = resolve ? threadsToResolve(threads) : [];
+      threads = await deps.forge.reviewThreads({ repo: inputs.repo, pr, own: true });
     } catch (err) {
       await problem("Couldn't read the earlier findings to follow up on", err);
-      return 0;
+      // A fix round's own findings are known without the host.
+      if (!round.length) return none;
     }
+    const mine = roundToFollowUp(round, threads);
+    const others = roundOnly ? [] : findingsToFollowUp(threads, diff).filter((t) => !mine.some((m) => m.thread?.id === t.id));
+    const open: FollowUpItem[] = [...mine, ...others.map((thread) => ({ path: thread.path, line: thread.line, body: thread.body, thread }))].slice(0, FOLLOW_UP_LIMITS.findings);
+    const unresolved = resolve && !roundOnly ? threadsToResolve(threads) : [];
     // Findings an earlier review answered as fixed while the host refused the resolve: only the resolve is tried again.
     for (const thread of unresolved) {
       live();
@@ -1817,7 +1839,7 @@ export async function runBlueprint(
         await problem(`Still couldn't resolve the fixed finding on ${where(thread)}`, err);
       }
     }
-    if (!open.length) return 0;
+    if (!open.length) return none;
     live();
     let fixed: number[];
     try {
@@ -1827,12 +1849,18 @@ export async function runBlueprint(
       fixed = parseFollowUp(out, open.length);
     } catch (err) {
       await problem("Couldn't ask whether the earlier findings are fixed", err);
-      return 0;
+      return none;
     }
     let marked = 0;
+    let unmarked = 0;
     for (const i of fixed) {
-      const thread = open[i]!;
+      const { thread } = open[i]!;
       live();
+      // No thread to answer: the finding was only in the review's summary.
+      if (!thread) {
+        unmarked++;
+        continue;
+      }
       // Resolve first: a refused resolve is then written into the reply, and a later review tries it again.
       let resolvePending = false;
       if (resolve) {
@@ -1853,9 +1881,9 @@ export async function runBlueprint(
     await emit({
       type: "log",
       step,
-      message: `Follow-up on ${words.sigil}${pr}: ${marked} of ${open.length} earlier ${open.length === 1 ? "finding" : "findings"} in the changed files ${marked === 1 ? "is" : "are"} fixed${marked && !deps.forge.resolvesThreads ? ` (${words.name} threads are left for a person to resolve)` : ""}`,
+      message: `Follow-up on ${words.sigil}${pr}: ${marked + unmarked} of ${open.length} earlier ${open.length === 1 ? "finding" : "findings"}${round.length ? "" : " in the changed files"} ${marked + unmarked === 1 ? "is" : "are"} fixed${marked && !deps.forge.resolvesThreads ? ` (${words.name} threads are left for a person to resolve)` : ""}`,
     });
-    return marked;
+    return { marked, unmarked, fixed: new Set(fixed.flatMap((i) => open[i]!.fingerprint ?? [])) };
   };
 
   /**
@@ -1863,8 +1891,10 @@ export async function runBlueprint(
    * line comments with a severity. Findings an earlier review already posted are skipped.
    * With `since`, only the commits pushed after it are reviewed (`incrementalFrom`), and
    * Gustwork's earlier findings in the files they changed are followed up on (`followUp`).
+   * `round` is the fix round whose commits these are: its findings that aren't confirmed fixed still
+   * count, on top of what this review finds.
    */
-  const review = async (step: string, stepReviewers: string[], base: string, target?: { number: number; own?: boolean }, since?: string) => {
+  const review = async (step: string, stepReviewers: string[], base: string, target?: { number: number; own?: boolean }, since?: string, round?: FixRound) => {
     const configured = inputs.review?.reviewers?.filter(Boolean) ?? [];
     const reviewers = withRequiredReviewers(stepReviewers.length && configured.length ? configured : stepReviewers, inputs.requiredReviewers);
     if (target) await checkoutReviewedCommit(step, target);
@@ -1899,19 +1929,27 @@ export async function runBlueprint(
     // A reviewer whose answer couldn't be read found nothing we know of, which is not "nothing blocking":
     // the count stands only when every reviewer was read, and there was one. It replaces an earlier review's.
     const unread = results.some((r) => r.unparsed);
-    const blocking = results.length && !unread ? results.flatMap((r) => r.findings).filter((f) => f.severity === "blocking").length : undefined;
-    verdict(target.number, { blocking, unread });
+    const found = blockingFindings(results, diff);
     const commitId = (await exec(step, "git rev-parse HEAD")).stdout.trim() || undefined;
     const earlier = await deps.forge.reviewHistory({ repo: inputs.repo, pr: target.number });
     // Only after a push whose commits can be told apart: a full re-review has no "new commits" to judge a fix by.
-    const fixed = incremental ? await followUp(step, target.number, diff, commitId) : 0;
+    // A fix round's findings are judged by its own commits then.
+    const roundDiff = !round || incremental ? diff : round.commit ? (await exec(step, `git diff ${sh(round.before)} ${sh(round.commit)}`, true, true)).stdout : "";
+    const followed = incremental || (round && roundDiff.trim()) ? await followUp(step, target.number, roundDiff, commitId, round?.findings, !incremental) : NOT_FOLLOWED_UP;
+    const fixed = followed.marked + followed.unmarked;
+    // This review may cover only the new commits and then says nothing about the findings before them: one that isn't confirmed fixed is open.
+    const left = (round?.findings ?? []).filter((f) => !followed.fixed.has(f.fingerprint));
+    const fresh = found.filter((f) => !left.some((l) => l.fingerprint === f.fingerprint));
+    const open = { earlier: left.length, fresh: fresh.length };
+    verdict(target.number, { blocking: results.length && !unread ? left.length + fresh.length : undefined, unread, found, open });
     // Line comments go only on lines of the diff that was reviewed: on a re-review, the new commits.
     // Bitbucket shows HTML as text, so the findings below the threshold get a heading there instead of <details>.
     const collapse = deps.forge.kind !== "bitbucket" && deps.forge.kind !== "bitbucket-dc";
     const planned = redactDeep(planReview(results, diff, earlier, { ...reviewLimits(inputs.review), collapse }), redact);
     const notes = [
       ...(incremental ? [`Covers the commits pushed since \`${since!.slice(0, 7)}\`.`] : []),
-      ...(fixed ? [`${fixed} earlier ${fixed === 1 ? "finding was" : "findings were"} fixed by these commits and marked as fixed.`] : []),
+      ...(fixed ? [`${fixed} earlier ${fixed === 1 ? "finding was" : "findings were"} fixed by these commits${followed.unmarked ? "" : " and marked as fixed"}.`] : []),
+      ...(left.length ? [`${left.length} earlier blocking ${left.length === 1 ? "finding is" : "findings are"} still open.`] : []),
     ];
     if (notes.length) planned.body = planned.body.replace(REVIEW_HEADING, `${REVIEW_HEADING}\n\n${notes.join(" ")}`);
     if (planned.nothingNew) {
@@ -1932,9 +1970,128 @@ export async function runBlueprint(
     }
     await emit({ type: "log", step, message: `Posted review on #${target.number}: ${comments.length} line comments, ${event === "REQUEST_CHANGES" ? "changes requested" : "comment only"}` });
     // Nits don't count as issues in the review inbox.
-    const found = results.flatMap((r) => r.findings).filter((f) => f.severity !== "nit");
-    await emit({ type: "review.posted", number: target.number, findings: found.length, blocking: found.filter((f) => f.severity === "blocking").length, body: planned.body.slice(0, 20_000), ...(unread ? { incomplete: true } : {}) });
+    const lesser = results.flatMap((r) => r.findings).filter((f) => f.severity === "should_fix").length;
+    const blocking = open.earlier + open.fresh;
+    await emit({ type: "review.posted", number: target.number, findings: lesser + blocking, blocking, body: planned.body.slice(0, 20_000), ...(unread ? { incomplete: true } : {}) });
     return planned.body;
+  };
+
+  /** The fix round this run started last, also in an earlier attempt: there is never a second one for the same change. */
+  let fixRound = resume?.fixRound;
+  const roundOn = (change: number) => (fixRound?.pr === change ? fixRound : undefined);
+
+  /**
+   * The workspace's "Fix blocking findings once before asking for review" (gustwork#16), for a change
+   * this run opened and has just reviewed: the agent gets the blocking findings, its fix is pushed as
+   * new commits, CI runs again (`ci`), and the new commits are reviewed. One round: what is blocking
+   * after it stays in the verdict, so the change stays a draft for a person.
+   *
+   * The round is saved (`save`) before the agent starts. A resumed run goes on after the push when the
+   * branch has moved past the reviewed commit. Resolves with the last review's text when there was one.
+   */
+  const fixBlocking = async (
+    step: string,
+    o: {
+      change: number;
+      branch: string;
+      base: string;
+      baseRef: string;
+      reviewers: string[];
+      limit: AgentLimit;
+      checks: boolean;
+      tools: ToolSelection[];
+      /** Waits for CI on the fix. Unset: a later step does, or the blueprint doesn't wait for it. */
+      ci?: () => Promise<CiOutcome>;
+      save: () => Promise<void>;
+      /** Told before the agent starts. */
+      starting?: (findings: number) => Promise<void>;
+    },
+  ): Promise<string | undefined> => {
+    const head = async () => (await exec(step, "git rev-parse HEAD")).stdout.trim();
+    const counted = (n: number) => `${n} blocking ${n === 1 ? "finding" : "findings"}`;
+    const name = `${words.sigil}${o.change}`;
+    let round = roundOn(o.change);
+    if (!round) {
+      const v = verdicts.get(o.change);
+      if (!inputs.fixFindings || !v?.found?.length) return;
+      const skipped = (why: string) => emit({ type: "log", step, message: `The ${counted(v.found!.length)} on ${name} ${v.found!.length === 1 ? "is" : "are"} left for a person: ${why}` }).then(() => undefined);
+      if (v.unread) return skipped("the review is incomplete");
+      if (v.ci === "not_fixed") return skipped("CI failed and was not fixed");
+      const paused = await deps.budgetGate?.();
+      if (paused) return skipped(`budget reached. ${paused}`);
+      round = fixRound = { pr: o.change, before: await head(), findings: v.found };
+      await o.save();
+      await emit({ type: "fix_round.started", number: o.change, findings: round.findings.length });
+    }
+    const { findings } = round;
+    // Until the new commits are reviewed, and when nothing was pushed, every finding stands.
+    verdict(o.change, { blocking: findings.length, unread: false, open: { earlier: findings.length, fresh: 0 } });
+    const finished = async (commit: string | null) => {
+      const { open, unread } = verdicts.get(o.change)!;
+      await emit({ type: "fix_round.finished", number: o.change, findings: findings.length, fixed: findings.length - open!.earlier, left: open!.earlier + open!.fresh, commit, ...(unread ? { incomplete: true } : {}) });
+    };
+
+    if (round.commit === undefined && (await head()) === round.before) {
+      await o.starting?.(findings.length);
+      Object.assign(vars, { pr_number: String(o.change), blocking_findings: renderBlockingFindings(findings) });
+      await exec(step, `rm -f ${sh(REPLIES_FILE)}`, true);
+      await inPhase("fix review findings", () => runAgent(step, "@agents/fix-findings.md", o.limit, o.branch, o.tools));
+      delete vars.blocking_findings;
+      const answers = parseReplies(await need().readFile(`${REPO_DIR}/${REPLIES_FILE}`).catch(() => ""), findings.length);
+      if (o.checks) await localChecks(step, { baseRef: o.baseRef, fixPrompt: "@agents/fix-checks.md", limit: o.limit, branch: o.branch });
+      // Decided before the push, which can bring in a commit a person pushed meanwhile: that one is not the agent's fix.
+      await stage(step);
+      const own = (await head()) !== round.before || (await exec(step, "git diff --cached --quiet", true)).exitCode !== 0;
+      if (own) await commitAndPush(step, `gustwork: fix blocking review findings on ${name}`, o.branch);
+      round.commit = own ? await head() : null;
+      await o.save();
+      await emit({ type: "log", step, message: round.commit ? `Pushed ${round.commit.slice(0, 7)} on top of ${o.branch}` : "The agent changed no code" });
+      await answerFindings(step, o.change, findings, answers, round.commit);
+    } else if (round.commit !== null) {
+      await emit({ type: "log", step, message: `Resumed after the restart with the fix for ${name}'s blocking findings already pushed` });
+      round.commit ??= await head();
+    }
+    if (!round.commit) return finished(null).then(() => undefined);
+
+    await o.ci?.();
+    const body = await review(step, o.reviewers, o.base, { number: o.change, own: true }, round.before, round);
+    await finished(round.commit);
+    return body || undefined;
+  };
+
+  /**
+   * Posts what the agent said about each blocking finding in the finding's thread. After a push, a
+   * finding it said nothing about is left to the follow-up, which says when it is fixed. Nothing in
+   * it fails the run. A finding without a thread has its answer in the run's log.
+   */
+  const answerFindings = async (step: string, pr: number, findings: readonly BlockingFinding[], answers: ReadonlyMap<number, string>, pushed: string | null) => {
+    const failed = async (what: string, err: unknown) => {
+      live();
+      await emit({ type: "log", step, message: `${what}: ${clip(redact(err instanceof Error ? err.message : String(err)), 300)}` });
+    };
+    let threads: ReviewThread[] = [];
+    try {
+      threads = await deps.forge.reviewThreads({ repo: inputs.repo, pr, own: true });
+    } catch (err) {
+      await failed("Couldn't read the findings' threads to answer them", err);
+    }
+    for (const fingerprint of new Set(findings.map((f) => f.fingerprint))) {
+      const at = findings.find((f) => f.fingerprint === fingerprint)!;
+      const said = [...new Set(findings.flatMap((f, i) => (f.fingerprint === fingerprint ? (answers.get(i + 1) ?? []) : [])))];
+      if (!said.length && pushed) continue;
+      const reply = said.length ? said.join("\n\n") : defaultReply(null);
+      const thread = findingThread(fingerprint, threads);
+      live();
+      if (!thread) {
+        await emit({ type: "log", step, message: `About ${at.file}:${at.line}, which has no thread: ${clip(redact(reply), FEEDBACK_LIMITS.reply)}` });
+        continue;
+      }
+      try {
+        await deps.forge.replyToReviewThread({ repo: inputs.repo, pr, thread: thread.id, body: plainReply(redact(reply)) });
+      } catch (err) {
+        await failed(`Couldn't answer the finding on ${at.file}:${at.line}`, err);
+      }
+    }
   };
 
   /**
@@ -2137,7 +2294,7 @@ export async function runBlueprint(
   let skip = stepsToSkip(bp, resume, pendingWip);
   /** Saves where the run is, so a later attempt can resume: after each step, and as a stack's PRs open and finish. */
   const saveCheckpoint = async (stack?: StackItem[]) => {
-    await control.onCheckpoint?.(redactDeep({ completed: [...completed], vars: { ...vars }, pr, prs: [...prs], ...(stack ? { stack: [...stack] } : {}) }, redact));
+    await control.onCheckpoint?.(redactDeep({ completed: [...completed], vars: { ...vars }, pr, prs: [...prs], ...(stack ? { stack: [...stack] } : {}), ...(fixRound ? { fixRound: { ...fixRound } } : {}) }, redact));
   };
 
   const handlers: { [K in Step["kind"]]: (s: Extract<Step, { kind: K }>) => Promise<void> } = {
@@ -2525,7 +2682,8 @@ export async function runBlueprint(
           await update(i, { state: "ci_running", pr: opened, pushed: true, lines, checks: undefined, review: undefined, ci: undefined });
           // What CI left to say under the PR's state once it is in review: why it wasn't checked or fixed.
           let ciNote: string | undefined;
-          await ciLoop(
+          const below = base;
+          const judge = () => ciLoop(
             s.id,
             { maxRounds: s.maxRounds, fixPrompt: "@agents/fix-ci.md", limit: workLimit(s), timeoutMinutes: s.ciTimeoutMinutes, pollSeconds: s.pollSeconds, checks: s.checks, tools: s.tools, capped: "continue" },
             branch,
@@ -2547,9 +2705,31 @@ export async function runBlueprint(
                   return update(i, { ci: "not_fixed", checks: r.checks });
               }
             },
-            { pr: opened.number, base },
+            { pr: opened.number, base: below },
           );
-          if (s.reviewers.length) await review(s.id, s.reviewers, base, { ...opened, own: true });
+          await judge();
+          if (s.reviewers.length) {
+            // A resumed run whose fix round had started goes on with the round instead.
+            if (!roundOn(opened.number)) await review(s.id, s.reviewers, below, { ...opened, own: true });
+            // Before the next step starts, so it builds on the fixed code.
+            await fixBlocking(s.id, {
+              change: opened.number,
+              branch,
+              base: below,
+              baseRef,
+              reviewers: s.reviewers,
+              limit: workLimit(s),
+              checks: s.checks,
+              tools: s.tools,
+              ci: async () => {
+                ciNote = undefined;
+                await update(i, { state: "ci_running", detail: undefined, checks: undefined, ci: undefined });
+                return judge();
+              },
+              save: () => saveCheckpoint(states),
+              starting: (n) => update(i, { state: "implementing", detail: `Fixing ${n} blocking ${n === 1 ? "finding" : "findings"}` }),
+            });
+          }
           await markReadyWhenGreen(s.id, opened.number, true);
           await update(i, { state: "in_review", detail: ciNote, review: s.reviewers.length ? "Gustwork reviewed" : undefined });
           base = branch;
@@ -2960,9 +3140,33 @@ export async function runBlueprint(
     },
 
     review: async (s) => {
-      vars[s.id] = await review(s.id, s.reviewers, inputs.base, pr && { number: pr.number, own: ownPr }, inputs.since);
-      // Only a change this run pushed: a review of somebody else's pull request never changes its draft state.
-      if (pr && ownPr) await markReadyWhenGreen(s.id, pr.number);
+      // A resumed run whose fix round had started goes on with the round: the findings it works on are saved.
+      const started = pr && ownPr && roundOn(pr.number);
+      if (!started) vars[s.id] = await review(s.id, s.reviewers, inputs.base, pr && { number: pr.number, own: ownPr }, inputs.since);
+      // Only a change this run pushed: a review of somebody else's pull request never starts a fix or changes its draft state.
+      if (!pr || !ownPr) return;
+      const change = pr.number;
+      const branch = inputs.branch;
+      if (branch) {
+        // The step has no CI or time limits of its own: the fix gets those of the CI step before it.
+        const ciStep = bp.steps.slice(0, bp.steps.indexOf(s)).findLast((x) => x.kind === "ci_loop");
+        const limit = fixLimit(ciStep ?? { fixTimeoutMinutes: DEFAULT_FIX_MINUTES });
+        const baseRef = `origin/${inputs.base}`;
+        const body = await fixBlocking(s.id, {
+          change,
+          branch,
+          base: inputs.base,
+          baseRef,
+          reviewers: s.reviewers,
+          limit,
+          checks: ciStep?.checks ?? true,
+          tools: ciStep?.tools ?? [],
+          ...(ciStep ? { ci: () => ciLoop(s.id, { ...ciStep, limit }, branch, baseRef, undefined, { pr: change, base: inputs.base }) } : {}),
+          save: saveCheckpoint,
+        });
+        if (body) vars[s.id] = body;
+      }
+      await markReadyWhenGreen(s.id, change);
     },
   };
 
@@ -3060,8 +3264,18 @@ function stopReason(signal: AbortSignal): Error {
 }
 
 /** The task text searched for paths when picking directory rules; inside a stack, only the current PR counts. */
-const RULE_CONTEXT = ["plan", "instructions", "question", "history", "ci_failures"];
-const RULE_CONTEXT_PR = ["pr_title", "pr_body", "instructions", "ci_failures"];
+const RULE_CONTEXT = ["plan", "instructions", "question", "history", "ci_failures", "blocking_findings"];
+const RULE_CONTEXT_PR = ["pr_title", "pr_body", "instructions", "ci_failures", "blocking_findings"];
+/** How long the agent may work on blocking findings in a blueprint without a `ci_loop` step, whose default this is. */
+const DEFAULT_FIX_MINUTES = 60;
+
+/** What a follow-up on earlier findings came to. */
+interface FollowedUp {
+  marked: number;
+  unmarked: number;
+  fixed: ReadonlySet<string>;
+}
+const NOT_FOLLOWED_UP: FollowedUp = { marked: 0, unmarked: 0, fixed: new Set() };
 
 const REVIEW_HEADING = "## Gustwork review";
 /** The trailer of an unfinished commit in a stack: the commit of the step below that it was made on. */
