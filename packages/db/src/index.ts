@@ -59,6 +59,7 @@ export * from "./webhook-deliveries";
 export { planProblem, startTrial, trialOf, trialProblem, TRIAL_NEEDS_GITHUB, type StartTrialResult, type Trial } from "./trial";
 export {
   atConcurrencyLimit,
+  runsAhead,
   claimableRuns,
   claimNextRun,
   codeSearchRepoLimit,

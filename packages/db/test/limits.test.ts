@@ -6,7 +6,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BillingProvider, DailyUsage } from "@gustwork/core";
 import { and, eq, inArray, isNull, sql, sum } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { atConcurrencyLimit, claimableRuns, claimNextRun, codeSearchRepoLimit, planOf, sandboxHoursProblem, seatProblem } from "../src/limits";
+import { atConcurrencyLimit, claimableRuns, claimNextRun, codeSearchRepoLimit, planOf, runsAhead, sandboxHoursProblem, seatProblem } from "../src/limits";
 import * as schema from "../src/schema";
 import { unitRunStats } from "../src/status";
 import { scopedDb } from "../src/tenancy";
@@ -217,6 +217,42 @@ describe("hosted limits and metering (Postgres)", { timeout: 60_000 }, () => {
       // Without the cap it may start.
       await system.update(schema.organizations).set({ policy: {} }).where(eq(schema.organizations.id, acme));
       expect(await claimableRuns(system, 50, selfHosted)).toEqual([b]);
+    });
+  });
+
+  describe("a run's place in the queue (gustwork#24)", () => {
+    it("counts the older queued runs, not the ones executing or waiting for review capacity", async () => {
+      const acme = await org("Acme");
+      const db = as(acme);
+      await run(acme, "running");
+      await run(acme, "taken_over");
+      const first = await run(acme);
+      const held = await run(acme);
+      await system.update(schema.runs).set({ heldForReviewAt: new Date() }).where(eq(schema.runs.id, held));
+      const second = await run(acme);
+      const third = await run(acme);
+      expect(await Promise.all([first, second, third].map((id) => runsAhead(db, id, { hosted: false })))).toEqual([0, 1, 2]);
+
+      // The place it gives is the order the queue keeps.
+      expect((await claimNextRun("w", third, pglitePool(pg), { plans: false }))?.runId).toBe(first);
+      expect(await runsAhead(db, third, { hosted: false })).toBe(1);
+    });
+
+    it("counts nothing of another organization", async () => {
+      const [acme, globex] = [await org("Acme"), await org("Globex")];
+      await run(globex);
+      expect(await runsAhead(as(acme), await run(acme), { hosted: false })).toBe(0);
+    });
+
+    it("isn't told while several teams wait, as the least busy goes first, nor on hosted", async () => {
+      const acme = await org("Acme");
+      const [a, b] = [await team(acme), await team(acme)];
+      await run(acme, "queued", a);
+      const mine = await run(acme, "queued", a);
+      expect(await runsAhead(as(acme), mine, { hosted: false })).toBe(1);
+      expect(await runsAhead(as(acme), mine, { hosted: true })).toBeNull();
+      await run(acme, "queued", b);
+      expect(await runsAhead(as(acme), mine, { hosted: false })).toBeNull();
     });
   });
 

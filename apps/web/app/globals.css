@@ -617,6 +617,8 @@ html[data-resizing] :is(iframe, .pane) { pointer-events: none; }
 .model-chip { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--bg-subtle); color: var(--text-3); }
 .tip { font-size: 13px; color: var(--text-3); margin-top: 4px; }
 .status-word { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--signal-text); }
+.status-waiting { display: flex; align-items: center; gap: 8px; color: var(--text-3); }
+.status-waiting:empty { display: none; }
 /* One stage tick, breathing on the shared status clock (components/StatusIcon.tsx). */
 .status-glyph { flex-shrink: 0; }
 .composer-input { border-radius: var(--r-lg); min-height: 72px; }
