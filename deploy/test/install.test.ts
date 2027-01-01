@@ -237,7 +237,7 @@ describe("gustwork install", () => {
   });
 
   it("stops on a server below the minimum size, unless forced", () => {
-    const small = { CPUS: "1", MEM_GB: "2" };
+    const small = { CPUS: "1", MEM_MB: "2048" };
     const r = run(SCRIPT, INSTALL, small);
     expect(r.code).toBe(1);
     expect(r.out).toContain("too small (minimum 2 vCPU)");
@@ -247,6 +247,18 @@ describe("gustwork install", () => {
 
     expect(run(SCRIPT, [...INSTALL, "--force"], small).code).toBe(0);
     expect(env().GUSTWORK_WORKER_CONCURRENCY).toBe("1");
+  });
+
+  // The kernel keeps some memory, so a server never reports the size it is sold as (gustwork#21).
+  it.each([
+    ["4 GB", "3900", "1"],
+    ["8 GB", "7941", "2"],
+    ["16 GB", "15990", "4"],
+  ])("sizes a %s server that reports %s MB for %s agents at a time", (_, mb, runs) => {
+    const r = run(SCRIPT, INSTALL, { CPUS: "8", MEM_MB: mb });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`Agents   ${runs} at a time`);
+    expect(env().GUSTWORK_WORKER_CONCURRENCY).toBe(runs);
   });
 
   it("refuses a Docker Compose too old for the server layer", () => {
