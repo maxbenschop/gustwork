@@ -24,7 +24,7 @@ export let dir: string;
 const DOCKER = `#!/bin/sh
 echo "docker $*" >> "$CALLS"
 case "$1 $2" in
-  "info --format") echo "\${CPUS:-4} $((\${MEM_GB:-8} * 1073741824)) /nonexistent/docker" ;;
+  "info --format") echo "\${CPUS:-4} $((\${MEM_MB:-8192} * 1048576)) /nonexistent/docker" ;;
   "compose version") echo "\${COMPOSE_VERSION:-2.29.1}" ;;
   "image inspect") case " \${IMAGES_MISSING:-} " in *" $3 "*) exit 1 ;; esac ;;
   "image ls") printf '%s\\n' \${IMAGES_HERE:-} | grep "^$5:" ;;

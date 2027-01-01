@@ -291,8 +291,9 @@ check_host() {
   fi
 
   # One vCPU and 2 GB stay with Postgres, the web app and the worker; each concurrent run gets about 1 vCPU and 3 GB.
+  # Memory counts in whole GB, rounded: a server sold as 8 GB reports about 7,940 MB, because the kernel keeps some.
   by_cpu=$((cpus - 1))
-  by_mem=$(((mem_mb - 2048) / 3072))
+  by_mem=$((((mem_mb + 512) / 1024 - 2) / 3))
   RUNS=$by_cpu
   [ "$by_mem" -lt "$RUNS" ] && RUNS=$by_mem
   [ "$RUNS" -lt 1 ] && RUNS=1
