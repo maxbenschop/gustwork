@@ -2,7 +2,7 @@ apiVersion: v2
 name: gustwork
 description: Gustwork's web app and workers on Kubernetes, with agent sandboxes as Pods in their own namespace.
 type: application
-version: 0.1.0-rc.1
-appVersion: "0.1.0-rc.1"
+version: 0.1.0-rc.2
+appVersion: "0.1.0-rc.2"
 # Workers read their index from the Pod label apps.kubernetes.io/pod-index.
 kubeVersion: ">=1.28.0-0"

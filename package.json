@@ -1,7 +1,7 @@
 {
   "name": "gustwork",
   "private": true,
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "description": "Open-source, self-hostable platform for planning with your team and handing work to background coding agents.",
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.7.0",
