@@ -29,7 +29,7 @@ import {
   reviewCapLabel,
   UNIT_ADMIN_PERMISSIONS,
 } from "@gustwork/core";
-import { revokeAllSessions } from "@gustwork/auth";
+import { isSharedMail, revokeAllSessions } from "@gustwork/auth";
 import { apiTokens, budgets, businessUnitAdmins, businessUnits, groupMappings, identityProviders, invitations, joinRequests, notifySession, organizations, releaseHeldHandoffs, roles, seatProblem, serviceAccounts, teamMembers, teams, users, workspaces } from "@gustwork/db";
 import { and, count, eq, gt, inArray, isNull } from "drizzle-orm";
 import { cookies } from "next/headers";
@@ -477,6 +477,9 @@ export async function setInviteLink(fd: FormData) {
     const enabled = field(fd, "enabled") === "on";
     const domains = normalizeDomains(field(fd, "domains"));
     if (enabled && !domains.length) throw new Error("Add at least one email domain, like acme.com.");
+    // Turning the link off always works, also where one of these was saved before they were refused.
+    const shared = enabled ? domains.filter(isSharedMail) : [];
+    if (shared.length) throw new Error(`${shared.join(" and ")} ${shared.length === 1 ? "is a public email service" : "are public email services"}, so anyone could join. Invite people by email instead.`);
     const [org] = await db
       .select({ token: organizations.inviteLinkToken, enabled: organizations.inviteLinkEnabled, domains: organizations.inviteDomains })
       .from(organizations)

@@ -14,6 +14,8 @@ import { ActionForm, SubmitButton } from "@/components/forms";
 export interface InviteLinkSettings {
   enabled: boolean;
   domains: string[];
+  /** Those of `domains` that are public email services, where anyone can get an address. New ones are refused. */
+  shared: string[];
   /** "/join/<token>", or null when the link has never been turned on. */
   path: string | null;
 }
@@ -38,6 +40,7 @@ export function InviteDialog(props: {
   emailConfigured: boolean;
   /** Null when the current person can't manage the shared link. */
   link: InviteLinkSettings | null;
+  /** The company's likely email domain; empty when the person's own address doesn't tell. */
   suggestedDomain: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -253,14 +256,20 @@ export function InviteDialog(props: {
 function InviteLinkSection({ link, suggestedDomain }: { link: InviteLinkSettings; suggestedDomain: string }) {
   const [enabled, setEnabled] = useState(link.enabled);
   const [domains, setDomains] = useState(link.domains.join(", ") || suggestedDomain);
-  const label = domains.trim() ? domains.split(/[\s,;]+/).filter(Boolean).map((d) => `@${d.replace(/^@/, "")}`).join(" or ") : "your company's";
+  const label = domains.trim() ? domains.split(/[\s,;]+/).filter(Boolean).map((d) => `@${d.replace(/^@/, "")}`).join(" or ") : null;
   return (
     <div className="dialog-body" style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
+      {link.enabled && link.shared.length > 0 && (
+        <div className="banner" data-tone="warn" role="status">
+          <strong>Anyone can join with this link</strong>
+          {link.shared.join(" and ")} {link.shared.length === 1 ? "is a public email service" : "are public email services"}: anybody who has the link can get an address there and join as a member. Remove {link.shared.length === 1 ? "it" : "them"} or turn the link off, and invite people by email instead.
+        </div>
+      )}
       <ActionForm action={setInviteLink} success="Link settings saved" keepValues className="stack">
         <label className="switch-row">
           <input type="checkbox" role="switch" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           <span>
-            Anyone with an {label} email can join as a member
+            Anyone with {label ? `an ${label} email` : "your company's email domain"} can join as a member
             <span className="hint" style={{ display: "block" }}>
               Anyone else who opens the link can ask to join. Admins and the team&rsquo;s leads approve.
             </span>

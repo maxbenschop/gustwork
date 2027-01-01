@@ -12,8 +12,14 @@ import { randomToken } from "./tokens";
 export const CHALLENGE_LABEL = "_gustwork-challenge";
 const VALUE_PREFIX = "gustwork-verification=";
 
-/** Domains anyone can get an address at. Verifying one would let an organization lock strangers out. */
+/**
+ * Domains anyone can get an address at. Verifying one would let an organization lock strangers out, and an
+ * invite link open to one lets strangers in.
+ */
 const SHARED_MAIL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com", "yandex.com"]);
+
+/** Whether anyone can get an address at this domain, so it says nothing about who somebody works for. */
+export const isSharedMail = (domain: string) => SHARED_MAIL.has(domain.trim().toLowerCase().replace(/\.$/, ""));
 
 /** "@Acme.COM", "acme.com." and "acme.com" are the same domain; null when it isn't one, with the reason. */
 export function normalizeDomain(input: string): { ok: true; domain: string } | { ok: false; reason: string } {
@@ -26,7 +32,7 @@ export function normalizeDomain(input: string): { ok: true; domain: string } | {
   const labels = ascii.split(".");
   if (labels.length < 2 || labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return { ok: false, reason: `${raw} isn't a domain name.` };
   if (/^\d+$/.test(labels.at(-1)!)) return { ok: false, reason: "Enter a domain name, not an IP address." };
-  if (SHARED_MAIL.has(ascii)) return { ok: false, reason: `${ascii} is a public email service. Verify your organization's own domain.` };
+  if (isSharedMail(ascii)) return { ok: false, reason: `${ascii} is a public email service. Verify your organization's own domain.` };
   return { ok: true, domain: ascii };
 }
 

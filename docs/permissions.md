@@ -225,8 +225,10 @@ Settings > People > Members.
   new link (the old one stops working; only a hash of a link is stored) and
   "Revoke" turns it off.
 - **Invite link.** Off by default. Admins choose email domains: anyone with an
-  address in them who opens the link joins as a Member. Anyone else, and anyone
-  who was removed, becomes a **join request** that an admin or the requested
+  address in them who opens the link joins as a Member. Public email services
+  such as gmail.com are refused, because anyone can get an address there; an
+  install that already has one keeps it, with a warning under **Invite people**,
+  until an admin changes it. Anyone else, and anyone who was removed, becomes a **join request** that an admin or the requested
   team's lead approves. "Reset link" stops the old link at once.
 - **Remove.** The person is marked removed, not deleted: their name stays on
   what they did, and their next request no longer resolves to them. If they
