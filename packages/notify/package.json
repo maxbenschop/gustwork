@@ -16,7 +16,7 @@
     "@gustwork/db": "workspace:*",
     "@gustwork/egress": "workspace:*",
     "drizzle-orm": "^0.45.0",
-    "nodemailer": "^10.6.2"
+    "nodemailer": "^11.4.1"
   },
   "devDependencies": { "@types/nodemailer": "^8.0.2" }
 }
