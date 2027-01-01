@@ -11,6 +11,8 @@
  */
 export function matchKey(text: string): string {
   return text
+    // The line under a table's header ("| --- | :-: |") draws nothing, so a quote that spans it doesn't have it.
+    .replace(/^(?=.*\|)(?=.*--)[ \t|:-]+$/gm, "")
     .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, "")
     .replace(/\]\([^)]*\)/g, "]")
     .replace(/[\s*_`#>~|[\]\\]/g, "")

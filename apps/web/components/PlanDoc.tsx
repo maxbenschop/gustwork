@@ -4,7 +4,6 @@ import { matchKey } from "@gustwork/core/threads";
 import { ChevronDown, ChevronRight, Eraser, MessageSquare, MousePointer2, PanelRight, Sparkles, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import Markdown from "react-markdown";
 import { addComment, addStrike, askAboutPassage, deleteComment, editComment, replyToThread, setThreadResolved } from "@/app/actions";
 import { CommentsPanel, threadFilter, type Filter, type ThreadActions } from "./threads/CommentsPanel";
 import { MentionInput } from "./threads/MentionInput";
@@ -14,8 +13,8 @@ import type { StackState } from "@gustwork/core";
 import { STACK_STATE } from "@/lib/labels";
 import type { ActionResult } from "@/lib/result";
 import { unwrap } from "./forms";
+import { Markdown } from "./Markdown";
 import { SectionReaders, useLive } from "./session/Live";
-import { MarkdownLink } from "./SourceIcon";
 import { useToast } from "./Toast";
 
 type Mode = "annotate" | "select" | "comment" | "strike";
@@ -174,7 +173,7 @@ export function PlanDoc(props: {
   const docRef = useRef<HTMLDivElement>(null);
   const stack = props.stack;
   const headings = useMemo(() => {
-    if (!stack) return { a: MarkdownLink };
+    if (!stack) return undefined;
     const withBadge =
       (Tag: "h2" | "h3" | "h4") =>
       ({ children }: { children?: React.ReactNode }) => (
@@ -183,7 +182,7 @@ export function PlanDoc(props: {
           <StepBadge heading={textOf(children)} stack={stack} />
         </Tag>
       );
-    return { a: MarkdownLink, h2: withBadge("h2"), h3: withBadge("h3"), h4: withBadge("h4") };
+    return { h2: withBadge("h2"), h3: withBadge("h3"), h4: withBadge("h4") };
   }, [stack]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const { setReading } = useLive();

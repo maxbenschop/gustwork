@@ -1,6 +1,6 @@
 import type { AgentActivity } from "@gustwork/core";
 import { ChevronRight, FileSearch, FileText, Globe, PencilLine, ShieldX, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
-import Markdown from "react-markdown";
+import { Markdown } from "@/components/Markdown";
 import { BLOCKED_TOOL, CODE_TOOL_PREFIX } from "@/lib/trail";
 
 type ToolKind = "read" | "search" | "code" | "bash" | "edit" | "web" | "mcp" | "blocked" | "other";
