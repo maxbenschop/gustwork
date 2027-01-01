@@ -898,6 +898,14 @@ export type RunEvent =
    * `incomplete`: not every reviewer gave an answer that can be read, so the numbers are what is known so far.
    */
   | { type: "review.posted"; number: number; findings: number; blocking: number; body: string; incomplete?: boolean }
+  /** The agent starts on the blocking findings of Gustwork's review of a change this run opened: its one attempt (`fixFindings`). */
+  | { type: "fix_round.started"; number: number; findings: number }
+  /**
+   * That attempt is over: how many of the `findings` are confirmed fixed, and how many blocking findings
+   * are `left`, ones the fix itself brought in included. `commit`: what was pushed, null when the agent
+   * changed nothing. `incomplete`: the review of the fix couldn't be read, so there may be more.
+   */
+  | { type: "fix_round.finished"; number: number; findings: number; fixed: number; left: number; commit: string | null; incomplete?: boolean }
   /**
    * One local check or autofix command from `.gustwork/config.yml` finished. `attempt` is 1 for the
    * first pass and 2 after the agent's fix attempt. `output` is the tail of a failing command's output.

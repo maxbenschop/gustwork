@@ -37,6 +37,7 @@ import {
   openSecret,
   pgTestMaps,
   recordAiReview,
+  recordFixRound,
   recordPullRequest,
   recordReadyByRun,
   recordSandboxTime,
@@ -270,6 +271,7 @@ export function executor(deps: ExecutorDeps) {
       if (e.type === "pr.facts") await recordPullRequest(db, run.id, e).catch((err) => console.error(`[reviews] couldn't record PR #${e.number} of run ${run.id}`, err));
       if (e.type === "pr.ready") await recordReadyByRun(db, run.id, e.number).catch((err) => console.error(`[reviews] couldn't record that PR #${e.number} was marked ready`, err));
       if (e.type === "review.posted") await recordAiReview(db, run.id, e).catch((err) => console.error(`[reviews] couldn't record the AI review of PR #${e.number}`, err));
+      if (e.type === "fix_round.started" || e.type === "fix_round.finished") await recordFixRound(db, run.id, e).catch((err) => console.error(`[reviews] couldn't record the fix round of PR #${e.number}`, err));
       if (e.type === "question" && run.sessionId) {
         await db.insert(messages).values({ sessionId: run.sessionId, role: "assistant", kind: "question", content: redact(e.text), runId: run.id, meta: e.toolCalls ? { toolCalls: redactJson(e.toolCalls) } : {} });
       }
@@ -369,6 +371,7 @@ export function executor(deps: ExecutorDeps) {
         requiredReviewers: policy.requiredReviewers,
         ci: { wait: ws.ciWait, maxFixes: ws.ciMaxFixes, ignoreChecks: ws.ciIgnoreChecks ?? [] },
         readyWhenGreen: ws.readyWhenGreen,
+        fixFindings: ws.fixFindings,
         restackMode: ws.restackMode,
         clone: cloneOptions(checkout),
         since: await reviewedSince(db, run, str(i.since)),

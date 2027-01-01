@@ -75,7 +75,7 @@ export {
   type PlanLimits,
 } from "./limits";
 export { BILLING_CATCH_UP_DAYS, dailyUsage, recordSandboxTime, reportDailyUsage, reportUnsentUsage, sampleUsage, storageBytes, usageTotals, type UsageTotals } from "./usage";
-export { carryOutReady, READY_REQUEST_STALE_MS, recordAiReview, recordPullRequest, recordReadyByRun, requestReady, requestReadyReviewers, rerouteFrom, routePullRequest, routingContext, type PrFacts } from "./pr-reviews";
+export { carryOutReady, READY_REQUEST_STALE_MS, recordAiReview, recordFixRound, recordPullRequest, recordReadyByRun, requestReady, requestReadyReviewers, rerouteFrom, routePullRequest, routingContext, type PrFacts } from "./pr-reviews";
 
 export type Db = ReturnType<typeof createDb>;
 

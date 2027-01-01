@@ -290,7 +290,7 @@ workspaces:
     it("reads workspaces with their defaults, and rules with a normalized pattern, and writes them back short", () => {
       const config = parseConfig(FILE);
       expect(config.ownershipRules).toEqual([{ name: "risk", match: "acme/risk-*", team: "Risk" }]);
-      expect(config.workspaces?.[1]).toMatchObject({ name: "payments-api", team: "Payments", requiredApprovals: 2, baseBranch: "main", autoReview: "agent", allowApprovalOverride: true, reviewers: [], maxComments: 10 });
+      expect(config.workspaces?.[1]).toMatchObject({ name: "payments-api", team: "Payments", requiredApprovals: 2, baseBranch: "main", autoReview: "agent", allowApprovalOverride: true, reviewers: [], maxComments: 10, fixFindings: false, readyWhenGreen: false });
       const yaml = configToYaml(config);
       expect(yaml).toContain("  - name: payments-api\n    repo: acme/payments-api\n    baseBranch: main\n    team: Payments\n    requiredApprovals: 2\n");
       expect(yaml).not.toContain("autoReview");

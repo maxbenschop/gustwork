@@ -36,12 +36,15 @@ export function StatusPill({
   status,
   stage,
   live,
+  doing,
   held = false,
   reviewHeld = false,
 }: {
   status: RunStatus;
   stage?: RunStage | null;
   live?: boolean;
+  /** What the run does now, where the stage's name alone says too little: "Fixing review findings". */
+  doing?: string;
   held?: boolean;
   /** A hand-off waiting for review capacity (gustwork#214): `runs.held_for_review_at` is set. */
   reviewHeld?: boolean;
@@ -61,9 +64,9 @@ export function StatusPill({
         <>
           <span aria-hidden="true">
             {STATUS_LABEL.running}
-            <span className="status-stage"> · {RUN_STAGES[stage]}</span>
+            <span className="status-stage"> · {doing ?? RUN_STAGES[stage]}</span>
           </span>
-          <span className="sr-only">{stageAccessibleName(stage)}</span>
+          <span className="sr-only">{stageAccessibleName(stage, doing)}</span>
         </>
       ) : forReview ? (
         REVIEW_CAP_LABEL

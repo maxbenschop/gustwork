@@ -15,7 +15,7 @@ interface Seen {
 let upstream: Server;
 let upstreamUrl: string;
 let seen: Seen[] = [];
-type Reply = (s: Seen) => { status: number; body: string; type?: string; headers?: Record<string, string>; delayMs?: number };
+type Reply = (s: Seen) => { status: number; body: string; type?: string; headers?: Record<string, string>; delayMs?: number; until?: Promise<void> };
 let replies: Reply[] = [];
 
 let gwServer: Server;
@@ -31,9 +31,11 @@ beforeAll(async () => {
       const s: Seen = { path: req.url ?? "", headers: req.headers, body: raw ? JSON.parse(raw) : {} };
       seen.push(s);
       const r = (replies.shift() ?? ((() => ({ status: 500, body: "no reply queued" })) as Reply))(s);
-      setTimeout(() => {
+      const answer = () => {
         if (!res.destroyed) res.writeHead(r.status, { "content-type": r.type ?? "application/json", ...r.headers }).end(r.body);
-      }, r.delayMs ?? 0);
+      };
+      if (r.until) void r.until.then(answer);
+      else setTimeout(answer, r.delayMs ?? 0);
     });
   });
   await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
@@ -419,8 +421,18 @@ describe("ModelGateway", () => {
 
   it("caps the calls a run has in flight", async () => {
     const { access, calls } = grant();
-    replies.push(...Array(12).fill(() => ({ status: 200, delayMs: 100, body: message({ input_tokens: 1, output_tokens: 1 }) })));
-    const answers = await Promise.all(Array.from({ length: 12 }, () => post(access, { model: "claude-sonnet-5-5" })));
+    // The upstream answers only once the calls over the cap are refused. After a fixed delay, a slow machine
+    // could free a slot before the last call arrives.
+    let release = () => {};
+    const until = new Promise<void>((resolve) => (release = resolve));
+    replies.push(...Array(12).fill(() => ({ status: 200, until, body: message({ input_tokens: 1, output_tokens: 1 }) })));
+    const sent = Promise.all(Array.from({ length: 12 }, () => post(access, { model: "claude-sonnet-5-5" })));
+    try {
+      await vi.waitFor(() => expect(calls.filter((c) => c.status === 429)).toHaveLength(4), { timeout: 3000 });
+    } finally {
+      release();
+    }
+    const answers = await sent;
     const statuses = answers.map((r) => r.status);
     expect(statuses.filter((s) => s === 200)).toHaveLength(8);
     expect(statuses.filter((s) => s === 429)).toHaveLength(4);

@@ -4,7 +4,7 @@
  */
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { carryOutReady, READY_REQUEST_STALE_MS, recordAiReview, recordPullRequest, recordReadyByRun, requestReady, requestReadyReviewers, type PrFacts } from "../src/pr-reviews";
+import { carryOutReady, READY_REQUEST_STALE_MS, recordAiReview, recordFixRound, recordPullRequest, recordReadyByRun, requestReady, requestReadyReviewers, type PrFacts } from "../src/pr-reviews";
 import { auditEvents, organizations, pullRequests, runs, users, workspaces } from "../src/schema";
 import { migratedPglite, pgliteSystemDb } from "../src/testing";
 import type { Db } from "../src/index";
@@ -83,6 +83,23 @@ describe("recordPullRequest (Postgres)", () => {
     expect(await row(45)).toMatchObject({ aiFindings: null, aiBlocking: 1 });
     await recordAiReview(db, ids.first, { number: 45, findings: 0, blocking: 0, body: "No findings from security." });
     expect(await row(45)).toMatchObject({ aiFindings: 0, aiBlocking: 0, aiReview: "No findings from security." });
+  });
+
+  // gustwork#16: a review of the fix that found nothing new is not posted, so the round itself moves the numbers.
+  it("takes what a fix round left as the PR's blocking findings, until a later review replaces both", async () => {
+    await recordPullRequest(db, ids.first, facts({ number: 46, url: "https://github.com/acme/api/pull/46", head: "gustwork/run-5" }));
+    expect(await row(46)).toMatchObject({ aiFixRound: null });
+    await recordAiReview(db, ids.first, { number: 46, findings: 3, blocking: 2, body: "2 blocking" });
+    await recordFixRound(db, ids.first, { number: 46, findings: 2 });
+    expect(await row(46)).toMatchObject({ aiFixRound: { findings: 2 }, aiFindings: 3, aiBlocking: 2 });
+    await recordFixRound(db, ids.first, { number: 46, findings: 2, fixed: 1, left: 1 });
+    expect(await row(46)).toMatchObject({ aiFixRound: { findings: 2, fixed: 1, left: 1 }, aiFindings: 2, aiBlocking: 1, aiReview: "2 blocking" });
+    await recordAiReview(db, ids.first, { number: 46, findings: 0, blocking: 0, body: "No findings from security." });
+    expect(await row(46)).toMatchObject({ aiFixRound: null, aiFindings: 0, aiBlocking: 0 });
+    // The review of the fix couldn't be read: the number of findings stays unknown.
+    await recordAiReview(db, ids.first, { number: 46, findings: 1, blocking: 1, body: "**Review incomplete.**", incomplete: true });
+    await recordFixRound(db, ids.first, { number: 46, findings: 1, fixed: 0, left: 1 });
+    expect(await row(46)).toMatchObject({ aiFindings: null, aiBlocking: 1 });
   });
 
   describe("asking reviewers once a draft is ready (HALL-98)", () => {

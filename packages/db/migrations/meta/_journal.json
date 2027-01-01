@@ -498,6 +498,13 @@
       "when": 1797354720973,
       "tag": "0070_code-host-scope-path",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798834930148,
+      "tag": "0071_fix-blocking-findings",
+      "breakpoints": true
     }
   ]
 }

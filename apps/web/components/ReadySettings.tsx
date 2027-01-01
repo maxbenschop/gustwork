@@ -5,7 +5,8 @@ import { Unavailable } from "@/components/Unavailable";
 import { hostTerms } from "@/lib/code-host";
 
 /**
- * Whether runs take their own draft pull requests out of draft (gustwork#204). `blocked` is why
+ * Whether the agent first gets one attempt at the blocking findings of Gustwork's review (gustwork#16),
+ * and whether runs take their own draft pull requests out of draft (gustwork#204). `blocked` is why
  * this person can't change it, if they can't.
  */
 export async function ReadySettings({ ws, blocked }: { ws: typeof workspaces.$inferSelect; blocked: string | null }) {
@@ -21,6 +22,15 @@ export async function ReadySettings({ ws, blocked }: { ws: typeof workspaces.$in
       </p>
       <ActionForm action={setReadySettings.bind(null, ws.id)} success="Ready for review settings saved" keepValues inlineError className="stack" style={{ gap: 14 }}>
         <fieldset className="stack" style={{ gap: 14, border: 0, padding: 0, margin: 0 }} disabled={!!blocked}>
+          <label className="choice-row">
+            <input type="checkbox" name="fixFindings" defaultChecked={ws.fixFindings} />
+            <span>
+              <strong>Fix blocking findings once before asking for review</strong>
+              <span className="hint">
+                When Gustwork&apos;s review finds a blocking problem in a {t.change} its agent opened, the agent gets one attempt to fix it. This uses more model budget. Anything left stays a draft.
+              </span>
+            </span>
+          </label>
           <label className="choice-row">
             <input type="checkbox" name="whenGreen" defaultChecked={ws.readyWhenGreen} />
             <span>

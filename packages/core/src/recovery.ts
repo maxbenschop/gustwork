@@ -1,5 +1,6 @@
 import type { Blueprint, Step } from "./blueprint";
 import type { StackItem } from "./ports";
+import type { BlockingFinding } from "./review";
 
 /**
  * Durable runs. A run records a checkpoint after every finished step. When the
@@ -24,6 +25,19 @@ export interface Checkpoint {
    * finished ones and starts at the first PR that isn't done.
    */
   stack?: StackItem[];
+  /** The fix round this run started last. A resumed run goes on with it and never starts another for the same change. */
+  fixRound?: FixRound;
+}
+
+/** The one attempt a run's agent gets at the blocking findings of Gustwork's review of a change the run opened (gustwork#16). */
+export interface FixRound {
+  /** The change's number. */
+  pr: number;
+  /** The commit the review was about: a branch that moved past it has the round's commits. */
+  before: string;
+  /** The commit the round pushed, or null when the agent changed nothing. Unset until then. */
+  commit?: string | null;
+  findings: BlockingFinding[];
 }
 
 /** Which agent work a `Wip` holds. */

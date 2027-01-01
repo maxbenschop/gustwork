@@ -1167,6 +1167,14 @@ describe("server actions", () => {
       expect(saved.map((f) => decryptSecret(f.contentEnc))).toEqual(["//npm.internal/:_authToken=registry-token-value\n", "[global]\nindex-url = https://pypi.internal/simple\n"]);
     });
 
+    it("records which of the ready for review settings changed", async () => {
+      as("owner");
+      expect(await attempt(() => app.setReadySettings(ID, form({ fixFindings: "on" })))).toBeNull();
+      expect(state.audits).toEqual([
+        expect.objectContaining({ action: "workspace.ready_changed", changes: [{ field: "Fix blocking findings once before asking for review", before: "Off", after: "On" }] }),
+      ]);
+    });
+
     it("writes and records nothing when the config files are saved unchanged, and refuses a path outside the rules", async () => {
       as("owner");
       vi.stubEnv("GUSTWORK_SECRET_KEY", Buffer.alloc(32, 7).toString("base64"));

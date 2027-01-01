@@ -25,6 +25,7 @@ import { adminNames, currentUser, denial, explainDenial } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { codeHost, workspaceHostKind } from "@/lib/code-host";
 import { readyPending } from "@/lib/reviews";
+import { blockingCount, fixRoundResult } from "@/lib/fix-round";
 import { blueprintLabel, HARNESS_LABEL, isLive } from "@/lib/labels";
 import { runStages } from "@/lib/run-progress";
 import { RailDetails } from "@/components/RailDetails";
@@ -149,6 +150,15 @@ function present(e: Ev, t: CodeHostTerms, branchUrl: (branch: string) => string,
       if (!e.incomplete) return { icon: GitPullRequest, title: `Posted the AI review on ${t.abbr} ${t.sigil}${e.number}`, body: issues };
       const why = "A reviewer's answer was cut off, empty or unreadable. The review says which one.";
       return { icon: GitPullRequest, tone: "warn", title: `Posted an incomplete AI review on ${t.abbr} ${t.sigil}${e.number}`, body: e.findings ? `${issues} so far. ${why}` : why };
+    }
+    case "fix_round.started": {
+      const f = e as unknown as Extract<RunEvent, { type: "fix_round.started" }>;
+      return { icon: Wrench, title: `Fixing ${blockingCount(f.findings)}`, body: `From the AI review of ${t.abbr} ${t.sigil}${f.number}. The agent gets one attempt.` };
+    }
+    case "fix_round.finished": {
+      const f = e as unknown as Extract<RunEvent, { type: "fix_round.finished" }>;
+      const { title, body, ok } = fixRoundResult(f);
+      return { icon: ok ? CircleCheck : CircleAlert, tone: ok ? "ok" : "warn", title, body };
     }
     case "feedback.addressed": {
       const f = e as unknown as Extract<RunEvent, { type: "feedback.addressed" }>;
@@ -369,7 +379,6 @@ export default async function RunPage({ params, searchParams }: { params: Promis
       }
       return [];
     });
-  // Every rule file any agent step of this run was given, in the order they were first used.
   const ciSummary = describeCi(
     events.flatMap((e) => {
       const ev = e.event as RunEvent;
@@ -377,6 +386,8 @@ export default async function RunPage({ params, searchParams }: { params: Promis
     }),
     t,
   );
+  const fixing = events.findLast((e) => (e.event as RunEvent).type.startsWith("fix_round."))?.event as RunEvent | undefined;
+  // Every rule file any agent step of this run was given, in the order they were first used.
   const rules = [...new Set(events.flatMap((e) => { const ev = e.event as RunEvent; return ev.type === "rules.applied" ? ev.files : []; }))];
   const creatorTeams = run.createdBy ? (await db.select({ teamId: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.userId, run.createdBy))).map((t) => t.teamId) : [];
   const me = await currentUser();
@@ -422,7 +433,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
         kicker={<Link href="/runs">Runs</Link>}
         title={
           <>
-            {blueprintLabel(run.blueprint, t)} <StatusPill status={run.status} stage={stages.get(run.id)} held={held} reviewHeld={!!run.heldForReviewAt} live />
+            {blueprintLabel(run.blueprint, t)} <StatusPill status={run.status} stage={stages.get(run.id)} doing={fixing?.type === "fix_round.started" ? "Fixing review findings" : undefined} held={held} reviewHeld={!!run.heldForReviewAt} live />
             {run.deployStatus && <DeployPill status={run.deployStatus} />}
           </>
         }

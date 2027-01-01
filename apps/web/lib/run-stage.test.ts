@@ -71,5 +71,6 @@ describe("stageAccessibleName", () => {
   it("says which step of four, and its name", () => {
     expect(stageAccessibleName(2)).toBe("Running, step 3 of 4: CI");
     expect(stageAccessibleName(0)).toBe("Running, step 1 of 4: Plan");
+    expect(stageAccessibleName(3, "Fixing review findings")).toBe("Running, step 4 of 4: Fixing review findings");
   });
 });
