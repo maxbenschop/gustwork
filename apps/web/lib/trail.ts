@@ -25,8 +25,12 @@ const codeSearchCall = new RegExp(`^mcp(__|:)(${CODE_SEARCH_SERVER}(__|:|$)|(${C
  * tool calls, plus what the gateways stopped and what Gustwork's code search found.
  * When code search reported its results (with links), the agent CLI's own entry
  * for the same call is left out, so each search shows once.
+ *
+ * `answers`: what finished runs said in the session. The last text an agent writes is also its answer, which
+ * shows as a message below the trail, so the trail leaves it out (gustwork#25). Both are stored with the same
+ * redaction (apps/worker, execute.ts), so they compare as they are. Any other text stays.
  */
-export function trailByRun(events: { runId: string; event: unknown }[]): Map<string, AgentActivity[]> {
+export function trailByRun(events: { runId: string; event: unknown }[], answers: readonly { runId: string | null; content: string }[] = []): Map<string, AgentActivity[]> {
   const reported = new Set(events.filter((e) => (e.event as Ev).type === "tool.result" && (e.event as Ev).server === CODE_SEARCH_SERVER).map((e) => e.runId));
   const out = new Map<string, AgentActivity[]>();
   for (const e of events) {
@@ -41,6 +45,12 @@ export function trailByRun(events: { runId: string; event: unknown }[]): Map<str
       a = act.kind === "tool" && reported.has(e.runId) && codeSearchCall.test(act.tool) ? undefined : act;
     }
     if (a) out.set(e.runId, [...(out.get(e.runId) ?? []), a]);
+  }
+  for (const { runId, content } of answers) {
+    const acts = runId ? out.get(runId) : undefined;
+    const last = acts?.findLastIndex((a) => a.kind === "text") ?? -1;
+    const said = acts?.[last];
+    if (said?.kind === "text" && said.text.trim() === content.trim()) out.set(runId!, acts!.toSpliced(last, 1));
   }
   return out;
 }
