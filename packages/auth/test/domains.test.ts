@@ -1,6 +1,6 @@
 import { organizations, verifiedDomains } from "@gustwork/db";
 import { describe, expect, it } from "vitest";
-import { domainCovers, normalizeDomain, ssoRequiredDomain, txtProves, verificationRecord } from "../src/domains";
+import { domainCovers, isSharedMail, normalizeDomain, ssoRequiredDomain, txtProves, verificationRecord } from "../src/domains";
 import { testDb } from "./db";
 
 describe("verified domains", () => {
@@ -9,6 +9,11 @@ describe("verified domains", () => {
     expect(normalizeDomain("ana@eng.acme.com")).toEqual({ ok: true, domain: "eng.acme.com" });
     expect(normalizeDomain("bücher.de")).toEqual({ ok: true, domain: "xn--bcher-kva.de" });
     for (const bad of ["", "localhost", "acme..com", "-acme.com", "10.0.0.1", "gmail.com", "acme.com/x"]) expect(normalizeDomain(bad).ok, bad).toBe(false);
+  });
+
+  it("knows the public email services, however they are typed", () => {
+    for (const shared of ["gmail.com", "Outlook.com", "icloud.com."]) expect(isSharedMail(shared), shared).toBe(true);
+    for (const own of ["acme.com", "gmail.acme.com", ""]) expect(isSharedMail(own), own).toBe(false);
   });
 
   it("is proved by a TXT record at _gustwork-challenge, even when split into chunks", () => {

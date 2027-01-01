@@ -1,3 +1,4 @@
+import { isSharedMail } from "@gustwork/auth";
 import { checkCanInvite, checkDecideJoinRequest, checkInvite, emailDomain, onlyTeamId, resolveRole } from "@gustwork/core";
 import { Download } from "lucide-react";
 import Link from "next/link";
@@ -60,6 +61,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const openInvites = invites.filter((i) => i.state === "pending" || i.state === "expired");
   const [running, methods, canEmail, mapped] = await Promise.all([runsInProgress(active.map((u) => u.id)), signInMethods(org.id), emailConfigured(), managedTeams(org.id)]);
   const isAdmin = !readOnly;
+  // An owner at gmail.com says nothing about the company's domain: suggest none (gustwork#28).
+  const ownDomain = emailDomain(me.email);
 
   const canInvite = checkCanInvite(me);
   // A business unit's admins invite into their units' teams (gustwork#222), leads into the teams they lead.
@@ -79,8 +82,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       memberEmails={active.map((u) => u.email)}
       pendingEmails={invites.filter((i) => i.state === "pending").map((i) => i.email)}
       emailConfigured={canEmail}
-      link={isAdmin ? { enabled: org.inviteLinkEnabled, domains: org.inviteDomains, path: org.inviteLinkToken ? joinPath(org.inviteLinkToken) : null } : null}
-      suggestedDomain={emailDomain(me.email)}
+      link={isAdmin ? { enabled: org.inviteLinkEnabled, domains: org.inviteDomains, shared: org.inviteDomains.filter(isSharedMail), path: org.inviteLinkToken ? joinPath(org.inviteLinkToken) : null } : null}
+      suggestedDomain={isSharedMail(ownDomain) ? "" : ownDomain}
     />
   );
   const actions = (

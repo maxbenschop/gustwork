@@ -334,6 +334,23 @@ describe("People actions", { timeout: 30_000 }, () => {
       await audited("invite_link.reset", acme.admin);
     });
 
+    it("refuses domains anyone can get an address at, and leaves the link as it was", async () => {
+      await signInAs(acme.admin);
+      expect(await people.setInviteLink(form({ enabled: "on", domains: "acme.test, @Gmail.com" }))).toEqual({
+        ok: false,
+        error: "gmail.com is a public email service, so anyone could join. Invite people by email instead.",
+      });
+      expect((await system().select().from(s.organizations).where(eq(s.organizations.id, acme.org.id)))[0]).toMatchObject({ inviteLinkEnabled: false, inviteDomains: [] });
+      await notAudited("invite_link.changed");
+    });
+
+    it("can still be turned off where such a domain was saved before", async () => {
+      await system().update(s.organizations).set({ inviteLinkEnabled: true, inviteDomains: ["gmail.com"] }).where(eq(s.organizations.id, acme.org.id));
+      await signInAs(acme.admin);
+      expect(await people.setInviteLink(form({ domains: "gmail.com" }))).toMatchObject({ ok: true });
+      expect((await system().select().from(s.organizations).where(eq(s.organizations.id, acme.org.id)))[0]!.inviteLinkEnabled).toBe(false);
+    });
+
     it("refuses a member resetting it", async () => {
       await signInAs(acme.member);
       await expectForbidden(await people.resetInviteLink(), "manage_members");
