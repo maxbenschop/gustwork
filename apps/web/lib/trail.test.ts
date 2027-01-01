@@ -32,4 +32,34 @@ describe("trailByRun", () => {
       { kind: "tool", tool: BLOCKED_TOOL, target: "evil.example" },
     ]);
   });
+
+  describe("an answer that is also the run's message", () => {
+    const text = (t: string) => ({ kind: "text" as const, text: t });
+    const read = { kind: "tool" as const, tool: "Read", target: "src/a.ts" };
+    const events = (...acts: object[]) => acts.map((activity) => ev("r3", { type: "agent.activity", activity }));
+
+    it("is left out of the trail, whatever white space surrounds it", () => {
+      const trail = trailByRun(events(text("Looking around"), read, text("It retries twice.\n")), [{ runId: "r3", content: "\nIt retries twice." }]);
+      expect(trail.get("r3")).toEqual([text("Looking around"), read]);
+    });
+
+    it("leaves an empty trail when the agent only answered", () => {
+      expect(trailByRun(events(text("Yes.")), [{ runId: "r3", content: "Yes." }]).get("r3")).toEqual([]);
+    });
+
+    it("is found before tool calls that were reported after it", () => {
+      expect(trailByRun(events(text("Done."), read), [{ runId: "r3", content: "Done." }]).get("r3")).toEqual([read]);
+    });
+
+    it("only drops the last text: the same words earlier on are part of the work", () => {
+      expect(trailByRun(events(text("Done."), read, text("Done.")), [{ runId: "r3", content: "Done." }]).get("r3")).toEqual([text("Done."), read]);
+    });
+
+    it("keeps the text while there is no message yet, when they differ, and for other runs", () => {
+      const acts = [read, text("It retries twice.")];
+      expect(trailByRun(events(...acts)).get("r3")).toEqual(acts);
+      expect(trailByRun(events(...acts), [{ runId: "r3", content: "Run failed: no model" }]).get("r3")).toEqual(acts);
+      expect(trailByRun(events(...acts), [{ runId: "r4", content: "It retries twice." }, { runId: null, content: "It retries twice." }]).get("r3")).toEqual(acts);
+    });
+  });
 });

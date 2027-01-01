@@ -145,7 +145,8 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
   ]);
 
   const runById = new Map(sessionRuns.map((r) => [r.id, r]));
-  const activityByRun = trailByRun(events);
+  const answers = msgs.filter((m) => m.role === "assistant" && m.kind === "text" && m.runId && !isLive(runById.get(m.runId)!.status));
+  const activityByRun = trailByRun(events, answers);
   const versionById = new Map(allVersions.map((v) => [v.id, v]));
   const live = sessionRuns.filter((r) => isLive(r.status));
   // Hand-offs waiting for review capacity (gustwork#214): queued, but nothing works on them yet.
