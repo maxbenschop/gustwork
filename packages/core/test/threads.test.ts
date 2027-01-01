@@ -18,6 +18,21 @@ describe("matchKey", () => {
     expect(matchKey("Add a payout-method\n resolver")).toBe(matchKey("Add a **payout-method** resolver"));
     expect(matchKey("- Quotes reuse [fee](http://x) utilities")).toBe(matchKey("Quotes reuse fee utilities"));
   });
+
+  it("matches a selection in a rendered table, across cells and from its header into its rows", () => {
+    const table = "| Input | Now | After |\n| --- | :---: | ---: |\n| `1,50` | error | **1.50** |\n| - | - | - |";
+    const key = matchKey(table);
+    expect(key).toContain(matchKey("1,50\terror\t1.50"));
+    expect(key).toContain(matchKey("Input\tNow\tAfter\n1,50\terror"));
+    // A row of dashes is text people see, unlike the line under the header.
+    expect(key).toContain(matchKey("1.50\n-\t-\t-"));
+  });
+
+  it("stays fast on a long line of dashes", () => {
+    const started = performance.now();
+    matchKey(`${"-".repeat(50_000)} | x`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe("reanchor", () => {
@@ -28,6 +43,11 @@ describe("reanchor", () => {
 
   it("matches across markdown formatting", () => {
     expect(reanchor(v3, v3, "Add a payout-method resolver").status).toBe("anchored");
+  });
+
+  it("keeps a thread on a table anchored", () => {
+    const before = `${v3}\n\n| Input | Now |\n| --- | --- |\n| 1,50 | error |`;
+    expect(reanchor(before, before.replace("Intro text.", "A longer intro."), "Now\n1,50\terror").status).toBe("anchored");
   });
 
   it("marks a passage that moved to another section as moved", () => {

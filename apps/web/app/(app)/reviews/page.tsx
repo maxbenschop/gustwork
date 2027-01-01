@@ -3,9 +3,9 @@ import { planVersions, plans, runs, users } from "@gustwork/db";
 import { eq } from "drizzle-orm";
 import { ExternalLink, GitMerge, GitPullRequest, Layers, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import ReactMarkdown from "react-markdown";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { Markdown } from "@/components/Markdown";
 import { NoAccess } from "@/components/NoAccess";
 import { PageHeader } from "@/components/PageHeader";
 import { MarkReady } from "@/components/reviews/MarkReady";
@@ -494,7 +494,7 @@ async function Panel({ item, stack: siblings, me, closeHref, noReview }: { item:
         </h3>
         {item.aiReview ? (
           <div className="prose ai-review">
-            <ReactMarkdown>{item.aiReview}</ReactMarkdown>
+            <Markdown>{item.aiReview}</Markdown>
           </div>
         ) : item.aiFindings !== null ? (
           <p className="muted">The AI review found no issues.</p>

@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, ChevronsUpDown, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import { Markdown } from "@/components/Markdown";
 import type { Block, BlockOp, Detail, Piece, PlanDiff, SectionDiff } from "@/lib/plan-diff";
 
 export interface CompareNote {

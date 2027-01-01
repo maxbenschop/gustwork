@@ -582,6 +582,13 @@ html[data-resizing] :is(iframe, .pane) { pointer-events: none; }
 .prose code { background: var(--bg-subtle); border-radius: var(--r-sm); padding: 1px 5px; font-size: 12.5px; color: var(--text); }
 .prose pre { background: var(--bg-subtle); border-radius: var(--r-md); padding: 12px 14px; overflow-x: auto; }
 .prose pre code { padding: 0; }
+/* Cells keep whole words, so a wide table scrolls in its .table-scroll instead of breaking every word. */
+.prose .table-scroll > table { border-collapse: collapse; font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+.prose .table-scroll > table :is(th, td) { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; }
+.prose .table-scroll > table :is(th, td)[style*="right"] { font-variant-numeric: tabular-nums; }
+.prose .table-scroll > table th { color: var(--text); font-weight: 600; background: var(--bg-subtle); }
+.prose .contains-task-list { list-style: none; padding-left: 2px; }
+.prose .task-list-item > input { margin: 0 6px 0 0; vertical-align: -2px; }
 .plan-doc { padding: 28px 32px 8px; }
 .plan-doc .prose { font-size: 15px; line-height: 24px; max-width: 72ch; }
 .plan-doc .prose h1 { font-size: 24px; line-height: 32px; }

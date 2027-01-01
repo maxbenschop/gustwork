@@ -5,8 +5,7 @@ import { ChevronRight, FileText, Trash2, GitCompareArrows, Maximize2, Minimize2,
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import Markdown from "react-markdown";
-import { MarkdownLink } from "@/components/SourceIcon";
+import { Markdown } from "@/components/Markdown";
 import { Badge, DeployPill } from "@/components/StatusPill";
 import { deleteSession, revisePlan } from "@/app/actions";
 import { WaitingForReview } from "@/components/WaitingForReview";
@@ -446,7 +445,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
           )}
         </div>
         <div className="prose">
-          <Markdown components={{ a: MarkdownLink }}>{m.content}</Markdown>
+          <Markdown>{m.content}</Markdown>
         </div>
       </div>
     );
