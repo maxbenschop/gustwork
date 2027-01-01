@@ -22,6 +22,8 @@ export function Composer(props: {
   denied: { ask: string | null; plans: string | null };
   /** The agent is in the middle of a turn. */
   working: boolean;
+  /** That turn waits for a free agent: nothing works on it yet. */
+  starting: boolean;
 }) {
   const { setActivity } = useLive();
   const form = useRef<HTMLFormElement>(null);
@@ -72,7 +74,7 @@ export function Composer(props: {
       />
       <div className="row end">
         <span id="composer-status" className={`grow ${failed ? "warn-note" : "faint"}`} role={failed ? "alert" : undefined}>
-          {failed ? `Not sent: ${failed}` : props.working && !props.denied.ask ? "The agent is working. Your message is sent when it finishes this step." : ""}
+          {failed ? `Not sent: ${failed}` : props.working && !props.denied.ask ? (props.starting ? "The agent hasn't started yet. Your message is sent when it finishes this step." : "The agent is working. Your message is sent when it finishes this step.") : ""}
         </span>
         <select name="mode" defaultValue={props.defaultMode} aria-label="Type" className="select">
           <option value="research">Ask a question</option>

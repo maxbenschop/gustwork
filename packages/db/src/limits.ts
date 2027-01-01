@@ -11,10 +11,10 @@
  * - Code search repositories: the indexer queues at most that many.
  * - Storage: measured daily and shown on the Usage page; not enforced yet.
  */
-import { and, count, eq, gte, inArray, sql, sum } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, sql, sum } from "drizzle-orm";
 import type { Db } from "./index";
 import { checkOut, runStatement } from "./outage";
-import { billingPlans, organizationPlans, runs, usageEvents, users } from "./schema";
+import { billingPlans, organizationPlans, runs, usageEvents, users, workspaces } from "./schema";
 import { isHosted, type BasePool, basePool } from "./tenancy";
 
 /** A handle or a transaction: the checks only read. */
@@ -149,6 +149,24 @@ export async function claimNextRun(
   const { rows } = (await runStatement(() => checkOut(base), claim, { writes: true })) as { rows: { run_id: string; organization_id: string }[] };
   const row = rows[0];
   return row ? { runId: row.run_id, organizationId: row.organization_id } : null;
+}
+
+/**
+ * How many queued runs start before this one, for "2 runs are ahead of this one". Null when that can't be
+ * said: runs of several teams are queued, and the least busy team goes first rather than the oldest run, or
+ * (hosted) other organizations share the workers. Runs that wait for review capacity are not in the queue.
+ */
+export async function runsAhead(db: Reader, runId: string, opts: { hosted?: boolean } = {}): Promise<number | null> {
+  if (opts.hosted ?? isHosted()) return null;
+  // The claim's own order (gustwork_claim_next_run), compared in Postgres: a Date here would lose its microseconds.
+  const older = sql<number>`(count(*) filter (where (${runs.createdAt}, ${runs.id}) < (select q.created_at, q.id from ${runs} q where q.id = ${runId})))::int`;
+  const teams = await db
+    .select({ teamId: workspaces.teamId, older })
+    .from(runs)
+    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .where(and(eq(runs.status, "queued"), isNull(runs.heldForReviewAt)))
+    .groupBy(workspaces.teamId);
+  return teams.length === 1 ? teams[0]!.older : null;
 }
 
 /**

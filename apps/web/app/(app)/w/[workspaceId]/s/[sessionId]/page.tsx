@@ -1,5 +1,5 @@
 import { can, heldSentence, changeOf, checkWorkspaceAccess, planLegs, approverShortage, checkApprove, describeRunCaps, issueName, parsePrStack, checkHandOffOverride, evaluateApproval, liveInProduction, newestRunByBranch, planReviewBadge, reviewCounts, stackStillSyncing, summarizeDeploys, TURN_BLUEPRINTS, type DeployStatus, type CodeHostTerms } from "@gustwork/core";
-import { sessionHold, linkedWorkspacesOf, comments, deployments, messages, planVersions, plans, pullRequests, runEvents, runs, sessions, stackItems, teams, users, waitingView, workspaces, type WaitingView } from "@gustwork/db";
+import { sessionHold, linkedWorkspacesOf, comments, deployments, messages, planVersions, plans, pullRequests, runEvents, runs, runsAhead, sessions, stackItems, teams, users, waitingView, workspaces, type WaitingView } from "@gustwork/db";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ChevronRight, FileText, Trash2, GitCompareArrows, Maximize2, Minimize2, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { Metadata } from "next";
@@ -33,6 +33,7 @@ import { NO_REVIEW_ACCESS, PlanBadge, RequestReviewDialog, ReviewerCard, ReviewS
 import { ScrollToEnd } from "@/components/session/ScrollToEnd";
 import { SessionShell } from "@/components/session/SessionShell";
 import { StatusWord } from "@/components/session/StatusWord";
+import { WaitingForAgent } from "@/components/session/WaitingForAgent";
 import { PlanChange, StackCard, StackSkeleton, type StackRow } from "@/components/stack/Stack";
 import { isUuid, visibleWorkspaceIds, workDenial, workspaceForPage, workspacePeople } from "@/lib/access";
 import { approvalFloorFor, asReviewInput, members, reviewsFor, ruleFor } from "@/lib/approvals";
@@ -155,11 +156,14 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
     if (view) waitingFor.set(r.id, view);
   }
   const working = live.filter((r) => !waitingFor.has(r.id));
+  // Every agent is busy (gustwork#24): the session's oldest queued run, while none of its runs has started.
+  const inQueue = working.every((r) => r.status === "queued") ? working[0] : undefined;
+  const ahead = inQueue ? await runsAhead(db, inQueue.id) : null;
   const noOverride = waitingFor.size ? await denial("hand_off_over_review_cap") : null;
   // The notice stands in for the run's latest event message (the one saying it waits) while it still waits.
   const lastOfRun = waitingNoticeAt(msgs, waitingFor);
   // The agent answers one turn at a time; implementation runs work in the background and don't hold the turn.
-  const inTurn = allRuns.some((r) => isLive(r.status) && (TURN_BLUEPRINTS as readonly string[]).includes(r.blueprint));
+  const turn = allRuns.find((r) => isLive(r.status) && (TURN_BLUEPRINTS as readonly string[]).includes(r.blueprint));
   const stackByRun = new Map<string, StackRow[]>();
   for (const i of stackRows) stackByRun.set(i.runId, [...(stackByRun.get(i.runId) ?? []), i]);
   // Answering the agent's question continues the branch in a newer run, which reports the stack again.
@@ -527,8 +531,8 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
       planFocused={!!(sp.focus || sp.thread || sp.compare || sp.v || sp.plan)}
       linkKey={JSON.stringify(sp)}
     >
-      {/* Everything Gustwork writes arrives live (LiveSession). GitHub's side of a finished stack is polled by the worker; this slow refresh only keeps its "synced" times and errors current. */}
-      <AutoRefresh active={syncing} everyMs={30_000} />
+      {/* Everything Gustwork writes arrives live (LiveSession). GitHub's side of a finished stack is polled by the worker; this slow refresh only keeps its "synced" times and errors current. Other sessions' runs move this one up the queue without an event here, so a waiting run asks more often. */}
+      <AutoRefresh active={syncing || !!inQueue} everyMs={inQueue ? 10_000 : 30_000} />
 
       {!focus && (
         <section className="pane" aria-label="Conversation">
@@ -568,7 +572,8 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
           <LiveBanner />
           <div className="pane-body messages">
             {timeline}
-            {working.length > 0 && <StatusWord />}
+            {working.some((r) => r.status === "running") && <StatusWord />}
+            {inQueue && <WaitingForAgent key={inQueue.id} ahead={ahead} waitedMs={Date.now() - inQueue.createdAt.getTime()} />}
             {queued.map((m) => (
               <QueuedMessage
                 key={m.id}
@@ -582,7 +587,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             <p className="tip">{tips(await hostTerms(ws))[msgs.length % 3]}</p>
             <ScrollToEnd count={allMsgs.length + events.length} />
           </div>
-          <Composer sessionId={session.id} models={models} restricted={restricted} defaultMode={plan || noPlans ? "research" : "plan"} denied={{ ask: noAsk, plans: noPlans }} working={inTurn} />
+          <Composer sessionId={session.id} models={models} restricted={restricted} defaultMode={plan || noPlans ? "research" : "plan"} denied={{ ask: noAsk, plans: noPlans }} working={!!turn} starting={turn?.status === "queued"} />
         </section>
       )}
 
