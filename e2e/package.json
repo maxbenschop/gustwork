@@ -12,9 +12,9 @@
     "release:gate": "node ../scripts/e2e-release-gate.mjs"
   },
   "dependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "pg": "^8.16.0",
-    "tsx": "^4.20.0"
+    "tsx": "^4.23.17"
   },
   "devDependencies": {
     "@types/pg": "^8.15.0"

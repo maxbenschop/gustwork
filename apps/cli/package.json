@@ -13,7 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "tsx": "^4.20.0",
+    "tsx": "^4.23.17",
     "@gustwork/blueprint-cli": "workspace:*"
   },
   "devDependencies": {

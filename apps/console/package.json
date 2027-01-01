@@ -14,6 +14,6 @@
     "@gustwork/core": "workspace:*",
     "@gustwork/db": "workspace:*",
     "drizzle-orm": "^0.45.0",
-    "tsx": "^4.20.0"
+    "tsx": "^4.23.17"
   }
 }

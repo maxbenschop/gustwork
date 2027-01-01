@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@gustwork/core": "workspace:*",
-    "tsx": "^4.20.0"
+    "tsx": "^4.23.17"
   },
   "description": "gustwork blueprint check: validates blueprint files. The gustwork command (apps/cli) runs it; CI runs bin/gustwork.js directly."
 }
